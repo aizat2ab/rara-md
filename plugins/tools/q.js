@@ -1,0 +1,29 @@
+import util from 'util'
+import te from '../../src/lib/rara-error.js'
+import { raraWrap } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: "q",
+    alias: ["q"],
+    category: 'tools',
+    description: 'Ambil JSON message dari pesan yang direply',
+    usage: '.q (reply pesan)',
+    isOwner: true,
+    cooldown: 3,
+    isEnabled: true
+}
+
+async function handler(m, { sock }) {
+    if (!m.quoted) {
+        { const __navText = '❌ *Reply pesan yang ingin di-inspect*'; return await m.reply(__navText); }
+    }
+
+    try {
+        const quoted = m.quoted || {}
+
+        await m.reply(JSON.stringify(quoted, null, 2))
+    } catch (err) {
+        await m.reply(raraWrap("q", te(m.prefix, m.command, m.pushName), "error"))
+    }
+}
+
+export { pluginConfig as config, handler }

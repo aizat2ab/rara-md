@@ -1,0 +1,41 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { raraError, raraEmpty, raraGuide, raraNoInput,  raraHeader, separator, tipText, raraWrap, raraCaption } from "../../src/lib/rara-menu-style.js";
+import { callAI } from "../../src/lib/rara-ai-service.js";
+
+const pluginConfig = {
+  name: "aipoll", alias: ["aipoll"], category: "smart",
+  alias: ["aipoll"],
+  description: "AI bikin polling dari topik", usage: ".aipoll <topik>",
+  example: ".aipoll makan malam apa", isOwner: false, isPremium: true,
+  isGroup: true, isPrivate: false, cooldown: 15, energi: 3, isEnabled: true,
+};
+
+async function handler(m, { sock, config: botConfig }) {
+    const prefix = botConfig.command?.prefix || ".";
+  try {
+    const topic = m.text?.trim();
+    if (!topic) {
+      await m.reply(raraCaption({
+  emoji: "📊",
+  name: "aipoll",
+  description: "AI bikin polling dari topik",
+  usage: `${prefix}aipoll <topik>`,
+  example: `${prefix}aipoll makan malam apa`,
+}));
+      return { handled: true };
+    }
+    const prompt = `Buat polling dengan topik "${topic}". Berikan 4 pilihan singkat (maks 20 karakter per pilihan). Format: pilihan1|pilihan2|pilihan3|pilihan4. Hanya jawaban dalam format itu.`;
+    const result = await callAI(prompt);
+    const choices = result.split("|").map(s => s.trim()).filter(Boolean).slice(0, 4);
+    if (choices.length < 2) throw new Error("Gagal bikin polling nih");
+    const pollMsg = raraHeader("AI Poll: " + topic, "📊") + "\n\n";
+    let text = pollMsg;
+    choices.forEach((c, i) => { text += `${["1️⃣","2️⃣","3️⃣","4️⃣"][i]} ${c}\n`; });
+    text += "\n" + tipText("Ketik nomor pilihanmu!");
+    await m.reply(text);
+    if (!global.aiPolls) global.aiPolls = {};
+    global.aiPolls[m.key.remoteJid] = { topic, choices, votes: {} };
+  } catch (e) { await m.reply("Error: " + e.message); }
+  return { handled: true };
+}
+export { pluginConfig as config, handler };

@@ -1,0 +1,48 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { raraWrap, raraLine } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: "antiremove",
+    alias: ["antiremove"],
+    category: 'group',
+    description: 'Mengaktifkan/menonaktifkan anti hapus pesan di grup',
+    usage: '.antiremove <on/off>',
+    example: '.antiremove on',
+    isOwner: false,
+    isPremium: false,
+    isGroup: true,
+    isPrivate: false,
+    cooldown: 3,
+    energi: 0,
+    isEnabled: true,
+    isAdmin: true,
+    isBotAdmin: false
+}
+
+async function handler(m, { sock, db }) {
+    const action = (m.args || [])[0]?.toLowerCase()
+    const group = db.getGroup(m.chat) || {}
+
+    if (!action) {
+        const status = group.antiremove || 'off'
+        await m.reply( `🗑️ *antiremove*\n\n` +
+            `Status: *${status === 'on' ? '✅ Aktif' : '❌ Nonaktif'}*\n\n` +
+            `\`.antiremove on/off\``, "antiremove")
+        return
+    }
+
+    if (action === 'on') {
+        db.setGroup(m.chat, { ...group, antiremove: 'on' })
+        { const __navText = `✅ *antiremove diaktifkan*\nPesan yang dihapus akan di-forward ulang.`; await m.reply(__navText); }
+        return
+    }
+
+    if (action === 'off') {
+        db.setGroup(m.chat, { ...group, antiremove: 'off' })
+        await m.reply(raraWrap("Antiremove", `antiremove dinonaktifkan`, "error"))
+        return
+    }
+
+    await m.reply(raraWrap("Anti remove", `Gunakan \`.antiremove on\` atau \`.antiremove off\``, "error"))
+}
+
+export { pluginConfig as config, handler }

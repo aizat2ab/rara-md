@@ -1,0 +1,66 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { raraError, raraEmpty, raraGuide, raraNoInput, tipText,  raraWrap } from "../../src/lib/rara-menu-style.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const TMP_DIR = path.join(process.cwd(), "tmp");
+
+function ensureTmp() {
+  if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR, { recursive: true });
+}
+
+function tempPath(ext) {
+  ensureTmp();
+  return path.join(TMP_DIR, `happy_${Date.now()}_${Math.random().toString(16).slice(2)}${ext}`);
+}
+
+const EMOJIS = ["😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😋", "😜", "🤪", "😝", "🤗", "🤭", "🤠", "🥳", "😎"];
+
+const pluginConfig = {
+  name: "happyemoji",
+  alias: ["happyemoji"],
+  category: "fun",
+  description: "Kirim emoji acak yang ceria",
+  usage: ".happyemoji",
+  example: ".happyemoji",
+  isOwner: false,
+  isPremium: false,
+  isGroup: true,
+  isPrivate: true,
+  cooldown: 5,
+  energi: 0,
+  isEnabled: true,
+};
+
+async function handler(m, { sock, config: botConfig }) {
+    const prefix = botConfig.command?.prefix || ".";
+  try {
+    await m.react("🕒");
+    const emoji = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+
+    const text =
+      raraWrap("Happy Emoji", [`Emoji: *${emoji}*`,
+        "Status: *berhasil*"].join("\n")) +
+      "\n" +
+      tipText(`Ketik ${prefix}happyemoji untuk emoji lain`) +
+      "\n" +
+      tipText(`Ketik ${prefix}menu untuk kembali ke menu utama`);
+
+    await m.react("🐣");
+    await m.reply(text, "happyemoji");
+  } catch (error) {
+    await m.react("❌");
+    const prefix = botConfig.command?.prefix || ".";
+    const reply =
+      raraError("HappyEmoji", "Gagal nih, coba lagi ya");
+
+    await m.reply(reply, "happyemoji");
+  }
+
+  return { handled: true };
+}
+
+export { pluginConfig as config, handler }

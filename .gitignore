@@ -1,0 +1,71 @@
+# Base44 internal files - NEVER push to GitHub
+.agents/
+base44/
+conversations/
+.base44-conversation-workspace
+
+# Dependencies
+node_modules
+.npm/
+
+# Cache
+__pycache__/
+.cache/
+
+# Environment
+.agents/.env
+*.env
+
+# User uploads - never push to repo
+incoming_files/
+scripts/
+
+# Model AI lokal (Swin2SR/Real-ESRGAN) — diunduh otomatis di pemakaian pertama
+# Model AI lokal (Swin2SR/Real-ESRGAN) — diunduh otomatis di pemakaian pertama
+src/data/models/
+
+# RELOKASI (owner 26 Sep 2026): SEMUA file DB runtime kini di
+# src/database/<kategori>/ — data user/fitur TIDAK PERNAH di-push ke git.
+# src/data/ cuma boleh berisi konten statis (soal game, kata-kata, dll).
+# src/database/ DIKEPALIKAN IKUT di-push (owner 27 Sep 2026: daripada data hilang bareng VPS, snapshot DB disimpan di repo private)
+src/data/ai-router-health.json
+src/data/rara-database.json/
+
+# ── SECRET ──
+# Repo ini PRIVATE (dikonfirmasi owner 24 Sep 2026) → apikeys.json IKUT di-push
+# supaya deploy/restore gampang. Kalau repo suatu saat dibuat PUBLIC lagi,
+# WAJIB kembalikan exclude di bawah ini dulu.
+# src/lib/apikey/apikeys.json
+# src/lib/apikey/apikeys.json.bak
+session/
+storage/
+!skills/session/
+
+# folder DB legacy rara.json/ (era config.database.path lama) — migrasi otomatis ke src/database/<kategori>/, jangan pernah di-git
+rara.json/
+
+# key API jangan pernah ke-commit (security)
+# apikeys.json DIKEPALIKAN IKUT di-push (owner 27 Sep 2026: repo private, VPS udah gak aktif — daripada key hilang, disimpan di repo)
+# .bak tetep di-ignore
+src/lib/apikey/apikeys.json.bak
+
+# kredensial sesi WA jangan ke-commit (security)
+session/jadibot/
+
+# 🔹 cookies YouTube buat yt-dlp (JANGAN PERNAH di-commit — credential)
+data/yt-cookies.txt
+*.cookies.txt
+
+# 🔹 proxy yt-dlp (bisa nyimpen user:password — JANGAN di-commit)
+data/yt-proxy.txt
+data/yt-proxy.txt.bak
+
+# arsip lokal & dev-only (gak kepake runtime panel)
+.branch-archive/
+.agents-backup-eslint-branches.txt
+.buatfitur
+tmp-dl.mjs
+_remove_notifbox.cjs
+scan_plugins.py
+scan_plugins.js
+test-plugins.js

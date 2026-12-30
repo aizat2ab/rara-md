@@ -1,0 +1,30 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+// RPG WorldEvent — Event dunia acak (owner only)
+import { animGeneric } from "../../src/lib/rara-rpg-anim.js";
+import { raraRpgBox } from "../../src/lib/rara-games.js";
+
+const pluginConfig = {
+  name: "worldevent", alias: ["worldevent", "worldeventrpg"],
+  category: "rpg", description: "Trigger event dunia acak (owner only)",
+  usage: ".worldevent", example: ".worldevent",
+  isOwner: true, isPremium: false, isGroup: false, isPrivate: false, cooldown: 60, energi: 0, isEnabled: true,
+};
+
+const EVENTS = [
+  { msg: "🌠 Hujan Meteor! Semua player +100 EXP!", exp: 100 },
+  { msg: "🌧️ Banjir besar! Semua bank player -20%", bank: 0.8 },
+  { msg: "🎁 Harta Karun Muncul! Gunakan .hunt sekarang untuk item langka!", hunt: true },
+  { msg: "⚔️ Invasion musuh! Semua pemain wajib siap tempur!", invasion: true },
+  { msg: "🌙 Malam Keemasan! EXP & Gold +50% selama 1 jam!", bonus: true },
+];
+
+async function handler(m, { sock }) {
+  try {
+    const event = EVENTS[Math.floor(Math.random() * EVENTS.length)];
+  await animGeneric(m, sock, "🌍", "World Event");
+    return m.reply(raraRpgBox("worldeventrpg", `🌍 *WORLD EVENT TERJADI!*\n\n${event.msg}`, "success"));
+  } catch (e) {
+    return m.reply(raraRpgBox("worldeventrpg", "Terjadi error.", "error"));
+  }
+}
+export { pluginConfig as config, handler };

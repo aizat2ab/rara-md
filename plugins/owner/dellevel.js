@@ -1,0 +1,70 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { getDatabase } from "../../src/lib/rara-database.js";
+import { calculateLevel, getRole } from "../user/level.js";
+import { raraWrap } from "../../src/lib/rara-menu-style.js";
+
+const EXP_PER_LEVEL = 10000;
+
+const pluginConfig = {
+  name: "dellevel",
+  alias: ["dellevel"],
+  category: "owner",
+  description: "Kurangi level user (via exp)",
+  usage: ".dellevel <jumlah> @user",
+  example: ".dellevel 5 @user",
+  isOwner: true,
+  isPremium: false,
+  isGroup: false,
+  isPrivate: false,
+  cooldown: 3,
+  energi: 0,
+  isEnabled: true,
+};
+
+function extractTarget(m) {
+  if (m.quoted) return m.quoted.sender;
+  if (m.mentionedJid?.length) return m.mentionedJid[0];
+  return null;
+}
+
+async function handler(m, { sock }) {
+  const db = getDatabase();
+  const args = m.args;
+
+  const numArg = args.find((a) => !isNaN(a) && !a.startsWith("@"));
+  let levels = parseInt(numArg) || 0;
+
+  let targetJid = await extractTarget(m);
+
+  if (!targetJid && levels > 0) {
+    targetJid = m.sender;
+  }
+
+  if (!targetJid || levels <= 0) {
+    return m.reply( raraWrap("dellevel", `📊 *Del Level*\n\n` +
+        "" +
+        `> \`.dellevel <jumlah>\` - ke diri sendiri\n` +
+        `> \`.dellevel <jumlah> @user\` - ke orang lain\n` +
+        `---\n\n` +
+        `Contoh: \`${m.prefix}dellevel 5\``, "guide"), "dellevel");
+  }
+
+  const user = db.getUser(targetJid) || db.setUser(targetJid);
+
+  const oldLevel = calculateLevel(user.exp || 0);
+  const expToRemove = levels * EXP_PER_LEVEL;
+  user.exp = Math.max(0, (user.exp || 0) - expToRemove);
+  const newLevel = calculateLevel(user.exp);
+
+  db.save();
+  await m.reply(raraWrap("dellevel", `✅ *Level Dikurangi*\n\n` +
+      "" +
+      `👤 User: @${targetJid.split("@")[0]}\n` +
+      `➖ Kurang: *-${levels} Level*\n` +
+      `🚄 Exp Removed: *-${expToRemove.toLocaleString("id-ID")}*\n` +
+      `📊 Level: *${oldLevel} → ${newLevel}*\n` +
+      `${getRole(newLevel)}\n` +
+      `---`));
+}
+
+export { pluginConfig as config, handler };

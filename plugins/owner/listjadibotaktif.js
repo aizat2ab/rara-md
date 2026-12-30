@@ -1,0 +1,80 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { getActiveJadibots } from '../../src/lib/rara-jadibot-manager.js'
+import { raraWrap, raraLine } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: 'listjadibotaktif',
+    alias: ["listjadibotaktif"],
+    category: 'owner',
+    description: 'Lihat jadibot yang sedang aktif dengan detail',
+    usage: '.listjadibotaktif',
+    example: '.listjadibotaktif',
+    isOwner: true,
+    isPremium: false,
+    isGroup: false,
+    isPrivate: false,
+    cooldown: 5,
+    energi: 0,
+    isEnabled: true
+}
+
+function formatUptime(ms) {
+    const seconds = Math.floor(ms / 1000)
+    const minutes = Math.floor(seconds / 60)
+    const hours = Math.floor(minutes / 60)
+    if (hours > 0) return `${hours}h ${minutes % 60}m`
+    if (minutes > 0) return `${minutes}m ${seconds % 60}s`
+    return `${seconds}s`
+}
+
+async function handler(m, { sock }) {
+    const active = getActiveJadibots()
+
+    if (active.length === 0) {
+        return m.reply(raraWrap("Listjadibotaktif", `❌ Tidak ada jadibot yang aktif saat ini`))
+    }
+
+    let txt = `*Jadibot Aktif*\n\n`
+    txt += `📊 Total: *${active.length}* bot aktif\n\n`
+
+    active.forEach((s, i) => {
+        const uptime = formatUptime(Date.now() - s.startedAt)
+        const owner = s.ownerJid?.split('@')[0] || 'Unknown'
+        txt += `*${i + 1}.*  @${s.id}\n`
+        txt += `   ⏱️ *${uptime}* — 👤 @${owner}\n\n`
+    })
+
+    txt += `\`${m.prefix}stopalljadibot\` — Hentikan semua`
+
+    const mentions = active.flatMap(s => [s.jid, s.ownerJid].filter(Boolean))
+
+    await sock.sendMessage(m.chat, {
+        text: txt,
+        mentions,
+        interactiveButtons: [
+            {
+                name: 'quick_reply',
+                buttonParamsJson: JSON.stringify({
+                    display_text: '🛑 Stop Semua',
+                    id: `${m.prefix}stopalljadibot`
+                })
+            }
+        ,
+          {
+            name: "quick_reply",
+            buttonParamsJson: JSON.stringify({
+              display_text: "Kembali",
+              id: m.prefix + "menu"
+            })
+          },
+          {
+            name: "quick_reply",
+            buttonParamsJson: JSON.stringify({
+              display_text: "Tanya AI",
+              id: m.prefix + "aihelp"
+            })
+          }
+        ]
+    }, { quoted: m })
+}
+
+export { pluginConfig as config, handler }

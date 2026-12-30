@@ -1,0 +1,55 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { raraWrap } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: "setname",
+    alias: ["setname"],
+    category: 'tools',
+    description: 'Mengubah nama profil bot',
+    usage: '.setname <nama baru>',
+    example: '.setname Rara-AI',
+    isOwner: true,
+    isPremium: false,
+    isGroup: false,
+    isPrivate: false,
+    cooldown: 10,
+    energi: 0,
+    isEnabled: true
+}
+
+async function handler(m, { sock }) {
+    const newName = m.text?.trim()
+    
+    if (!newName) {
+        await m.reply(raraWrap("setname", [
+            `Ubah nama profil bot.`,
+            ``,
+            `📌 Format: ${m.prefix}setname <nama bot baru>`,
+            `💡 Contoh: ${m.prefix}setname Rara AI`,
+        ]))
+        return
+    }
+    
+    if (newName.length < 1 || newName.length > 25) {
+        await m.reply(raraWrap("setname", `⚠️ *validasi*\n\n` +
+            `Nama bot harus 1-25 karakter.`))
+        return
+    }
+    
+    try {
+    await m.react("🕒");
+        await sock.updateProfileName(newName)
+        
+        await m.react("🐣");
+        await m.reply(raraWrap("setname", `✅ *nama bot diubah*\n\n` +
+            `Nama bot sekarang: *${newName}*`))
+    } catch (error) {
+    await m.react("❌");
+        await m.reply(
+            `❌ *gagal*\n\n` +
+            `Tidak dapat mengubah nama bot.\n` +
+            `_${error.message}_`
+        )
+    }
+}
+
+export { pluginConfig as config, handler }

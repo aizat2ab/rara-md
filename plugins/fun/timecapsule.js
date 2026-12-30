@@ -1,0 +1,99 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+
+import { raraError, raraEmpty, raraGuide, raraNoInput,   separator,
+  tipText,  raraWrap } from "../../src/lib/rara-menu-style.js";
+
+const pluginConfig = {
+  name: "timecapsule",
+  alias: ["timecapsule"],
+  category: "fun",
+  description: "Buat pesan time capsule terbuka di masa depan",
+  usage: ".timecapsule <hari>|<pesan>",
+  example: ".timecapsule 7|Semoga grup ini terus rame",
+  isOwner: false,
+  isPremium: false,
+  isGroup: true,
+  isPrivate: true,
+  cooldown: 10,
+  energi: 0,
+  isEnabled: true,
+};
+
+const PRESETS = [
+  "🍰 Ultah grup / anggota",
+  "🎯 Capai goal bareng",
+  "📅 Tahun baru grup",
+  "💬 Reviewing momen lucu",
+  "🏆 Keep track promises",
+];
+
+function buildMenu(prefix) {
+  return (
+    raraWrap("Time Capsule", ["Fitur: *time capsule*",
+      "Konsep: *Pesan dikunci, terbuka nanti*",
+      "Cooldown: *10 detik*"].join("\n")) +
+    "\n" +
+    raraWrap("PresEt Idea", PRESETS) +
+    "\n" +
+    raraWrap("Pakai", [`${prefix}timecapsule <hari>|<pesan>`, `Contoh: ${prefix}timecapsule 7|Semoga grup rame terus`].join("\n")) +
+    "\n" +
+    tipText("Pesan tidak dikirim otomatis; ini simulasi konsep dulu") +
+    "\n" +
+    tipText(`Ketik ${prefix}menu untuk kembali`)
+  );
+}
+
+async function handler(m, { sock, config: botConfig }) {
+    const prefix = botConfig.command?.prefix || ".";
+  try {
+    await m.react("🕒");
+    const raw = m.text?.trim() ?? "";
+
+    if (!raw) {
+      await m.reply(buildMenu(prefix));
+      return { handled: true };
+    }
+
+    const parts = raw.split("|").map((item) => item.trim()).filter(Boolean);
+    const days = Number(parts[0]);
+    const message = parts.slice(1).join("|").trim();
+
+    if (!Number.isInteger(days) || days <= 0 || !message) {
+      const text =
+        raraWrap("Time Capsule", ["Alasan: *format salah*",
+          `Contoh: ${prefix}timecapsule 7|Semoga grup rame terus`].join("\n")) +
+        "\n" +
+        tipText(`Ketik ${prefix}timecapsule untuk melihat menu`);
+
+      await m.reply(text, "timecapsule");
+      return { handled: true };
+    }
+
+    const openDate = new Date();
+    openDate.setDate(openDate.getDate() + days);
+
+    const text =
+      raraWrap("Time Capsule", [`Durasi: *${days} hari*`,
+        `Terbuka: *${openDate.toLocaleDateString("id-ID")}*`,
+        `Pesan: *"${message}"*`].join("\n")) +
+      "\n" +
+      tipText("Catatan: ini versi UI dulu, belum ada timer real") +
+      "\n" +
+      tipText(`Ketik ${prefix}timecapsule untuk buat lagi`) +
+      "\n" +
+      tipText(`Ketik ${prefix}menu untuk kembali`);
+
+    await m.react("🐣");
+    await m.reply(text, "timecapsule");
+  } catch (error) {
+    await m.react("❌");
+    const text =
+      raraError("TimeCapsule", "Gagal nih, coba lagi ya");
+
+    await m.reply(text, "timecapsule");
+  }
+
+  return { handled: true };
+}
+
+export { pluginConfig as config, handler }

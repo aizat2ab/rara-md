@@ -1,0 +1,124 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import axios from "axios";
+import { raraError, raraEmpty, raraGuide, raraNoInput,  tipText,  raraWrap, raraCaption } from "../../src/lib/rara-menu-style.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const TMP_DIR = path.join(process.cwd(), "tmp");
+
+function ensureTmp() {
+  if (!fs.existsSync(TMP_DIR)) fs.mkdirSync(TMP_DIR, { recursive: true });
+}
+
+function tempPath(ext) {
+  ensureTmp();
+  return path.join(TMP_DIR, `aiocr_${Date.now()}_${Math.random().toString(16).slice(2)}${ext}`);
+}
+
+async function handler(m, { sock, config: botConfig }) {
+    const prefix = botConfig.command?.prefix || ".";
+  try {
+  await m.react("🕒");
+
+    const media = (m.quoted && m.quoted.isImage) || m.isImage; // FIX 10 Sep: flags isImage
+    if (!media) {
+      const text =
+        raraCaption({
+  emoji: "🤖",
+  name: "ai-ocr",
+  description: "Ekstrak teks dari gambar",
+  usage: `${prefix}ai-ocr (reply foto)`,
+  example: `${prefix}ai-ocr (reply foto teks)`,
+}) +
+        "\n" +
+        tipText(`Ketik ${prefix}menu untuk kembali`);
+
+      await m.react("🐣");
+      await m.reply(text, "ai-ocr");
+      return { handled: true };
+    }
+
+    const buffer = m.quoted?.isImage ? await m.quoted.download() : await m.download();
+    const base64 = Buffer.from(buffer).toString("base64");
+    const dataUrl = `data:image/png;base64,${base64}`;
+
+    const aiConfig = botConfig.aiHelp || {};
+    const apiKey = String(aiConfig.apiKey || "");
+    const apiEndpoint = String(aiConfig.apiEndpoint || "https://api.openai.com/v1/chat/completions");
+    const model = String(aiConfig.model || "gpt-4o-mini");
+
+    if (!apiKey) {
+      const text =
+        raraError("AIOcr", "Gagal nih, coba lagi ya");
+
+      await m.reply(text, "ai-ocr");
+      return { handled: true };
+    }
+    const response = await fetch(apiEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Ekstrak semua teks dari gambar ini. Jika ada teks Indonesia, pertahankan bahasa asli. Jika ada teks lain, sebutkan bahasa dan isinya." },
+              { type: "image_url", image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+        max_tokens: 1200,
+      }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`AI error ${response.status}: ${text}`);
+    }
+
+    const data = await response.json();
+    const reply = data?.choices?.[0]?.message?.content || "Tidak ada teks terdeteksi.";
+
+    const out =
+      raraWrap("AI OCR", [`Hasil: *${reply.slice(0, 1500)}${reply.length > 1500 ? "..." : ""}*`].join("\n")) +
+      "\n" +
+      tipText(`Ketik ${prefix}ai-ocr untuk ekstrak teks lain`) +
+      "\n" +
+      tipText(`Ketik ${prefix}menu untuk kembali ke menu utama`);
+
+    await m.reply(out);
+  } catch (error) {
+    const prefix = botConfig.command?.prefix || ".";
+    const text =
+      raraError("AIOcr", "Gagal nih, coba lagi ya");
+
+    await m.reply(text, "ai-ocr");
+  }
+
+  return { handled: true };
+}
+
+const pluginConfig = {
+  name: "ai-ocr",
+  alias: ["ai-ocr"],
+  category: "ai",
+  description: "Ekstrak teks dari gambar",
+  usage: ".ai-ocr (reply foto)",
+  example: ".ai-ocr (reply foto teks)",
+  isOwner: false,
+  isPremium: false,
+  isGroup: true,
+  isPrivate: true,
+  cooldown: 10,
+  energi: 0,
+  isEnabled: true,
+};
+
+export { pluginConfig as config, handler }

@@ -1,0 +1,49 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import fs from 'fs'
+import path from 'path'
+import te from '../../src/lib/rara-error.js'
+import { raraWrap, raraLine } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: 'ganti-namadev',
+    alias: ["ganti-namadev"],
+    category: 'owner',
+    description: 'Ganti nama developer di config.js',
+    usage: '.ganti-namadev <nama baru>',
+    example: '.ganti-namadev Lucky Archz',
+    isOwner: true,
+    isPremium: false,
+    isGroup: false,
+    isPrivate: false,
+    cooldown: 5,
+    energi: 0,
+    isEnabled: true
+}
+
+async function handler(m, { sock, config }) {
+    const newName = m.args.join(' ')
+    
+    if (!newName) {
+        return m.reply( `👨‍💻 *Ganti Nama Developer*\n\nNama saat ini: *${config.bot?.developer || '-'}*\n\n*Penggunaan:*\n\`${m.prefix}ganti-namadev <nama baru>\``, "ganti-namadev")
+    }
+    
+    try {
+        const configPath = path.join(process.cwd(), 'config.js')
+        let configContent = fs.readFileSync(configPath, 'utf8')
+        
+        configContent = configContent.replace(
+            /developer:\s*['"]([^'"]*)['"]/,
+            `developer: '${newName}'`
+        )
+        
+        fs.writeFileSync(configPath, configContent)
+        
+        config.bot.developer = newName
+        
+        m.reply(raraWrap("Ganti-namadev", `✅ *Berhasil*\n\nNama developer diganti ke: *${newName}*`))
+        
+    } catch (error) {
+        await m.reply(raraWrap("ganti-namadev", te(m.prefix, m.command, m.pushName), "error"))
+    }
+}
+
+export { pluginConfig as config, handler }

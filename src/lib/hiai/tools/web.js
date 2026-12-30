@@ -1,0 +1,324 @@
+import { ctx, MODELS, captureWebsiteScreenshot, createGeminiClient, detectPlatform, fetchWebsiteHtmlFallback, getNextKey, getPersonality, peekAnalyzeWithVision, peekFetchBuffer, peekFetchVideoBuffer, searchWebGrounded } from '../mcp.js';
+import { browserWebSearch, browserPageFacts } from '../../../scraper/rara-web-browser.js';
+import fs from 'fs'
+
+// Seam e2e: override browserWebSearch yang dipakai fallback search_web (jangan nyala chromium beneran di suite test).
+let _browserSearchImpl = browserWebSearch;
+export function __setBrowserSearchForTest(fn) { _browserSearchImpl = fn || browserWebSearch; }
+export function __resetBrowserSearchForTest() { _browserSearchImpl = browserWebSearch; }
+
+export default [
+{
+    name: 'view_website',
+    description: 'Ambil screenshot full-page desktop dari sebuah website UMUM (bukan TikTok/Instagram/YouTube/Twitter-X) lalu analisa isinya secara visual menggunakan Gemini Vision. Gunakan tool ini kalau user minta cek isi website/link post di LUAR keempat platform sosmed itu (mis. e621, artstation, blog, toko online, github, dst) — untuk lihat tampilan halaman atau ingin AI tahu apa yang ada di suatu URL. Screenshot diambil dari screenshotmachine.com (full-page, mode desktop). Hasil: AI akan mendeskripsikan/menganalisa isi visual halaman tersebut. JANGAN pakai tool ini untuk URL TikTok/Instagram/YouTube/Twitter — untuk itu pakai view_link_post (visualnya lebih akurat karena ambil media asli dari scraper platform, bukan screenshot browser generik).',
+    parameters: {
+        url: { type: 'string', description: 'URL website yang ingin di-screenshot dan dianalisa. Harus dimulai dengan http:// atau https://', required: true },
+        focus: { type: 'string', description: 'Apa yang ingin diketahui dari website ini? (opsional, contoh: "cek harga produk", "lihat konten utama", "baca teks yang ada")', required: false }
+    },
+    execute: async ({ url, focus }) => {
+        let targetUrl = url.trim()
+        if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+            targetUrl = `https://${targetUrl}`
+        }
+
+        let imgBuffer = null
+        let screenshotErr = null
+        try {
+            imgBuffer = await captureWebsiteScreenshot(targetUrl)
+        } catch (err) {
+            screenshotErr = err
+            console.warn(`[view_website] Screenshot gagal untuk "${targetUrl}", fallback ke HTML mentah:`, err.message)
+        }
+
+        const apiKey = getNextKey()
+        if (!apiKey) return 'Tidak ada API key Gemini tersedia untuk analisa.'
+        const ai = createGeminiClient({ apiKey })
+
+        let visionRes
+        let usedFallback = false
+
+        if (imgBuffer) {
+
+            const base64 = imgBuffer.toString('base64')
+            const mimeType = 'image/jpeg'
+            const prompt = focus
+                ? `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai untuk balasan ini — jangan jawab dengan format laporan/heading formal (jangan pakai heading markdown ###, jangan bullet-point terstruktur berlebihan), cukup teks natural mengalir seperti chatting.\n\nIni adalah screenshot full-page dari website: ${targetUrl}\n\nTolong analisa gambar ini dan jawab: ${focus}\n\nBerikan informasi selengkap mungkin berdasarkan apa yang terlihat di screenshot, tapi tetap dengan gaya natural di atas.`
+                : `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai untuk balasan ini — jangan jawab dengan format laporan/heading formal (jangan pakai heading markdown ###, jangan bullet-point terstruktur berlebihan), cukup teks natural mengalir seperti chatting.\n\nIni adalah screenshot full-page dari website: ${targetUrl}\n\nTolong deskripsikan dan ringkas isi website ini: judul, konten utama, menu/navigasi, informasi penting yang terlihat, dll — tapi sampaikan dengan natural, bukan format laporan.`
+            try {
+                visionRes = await ai.models.generateContent({
+                    model: MODELS.default,
+                    contents: [{
+                        role: 'user',
+                        parts: [
+                            { inlineData: { mimeType, data: base64 } },
+                            { text: prompt }
+                        ]
+                    }]
+                })
+            } catch (err) {
+                return `Screenshot berhasil diambil, tapi Gemini gagal menganalisa: ${err.message}`
+            }
+        } else {
+
+            usedFallback = true
+            let html
+            try {
+                html = await fetchWebsiteHtmlFallback(targetUrl)
+            } catch (htmlErr) {
+                return `Gagal ambil isi "${targetUrl}" — screenshot gagal (${screenshotErr?.message || 'unknown'}) DAN fallback ambil HTML mentah juga gagal (${htmlErr.message}). Situsnya kemungkinan down/memblokir akses otomatis.`
+            }
+            const prompt = focus
+                ? `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai — jangan format laporan/heading formal, cukup teks natural mengalir.\n\nScreenshot visual website ${targetUrl} gagal diambil, tapi ini HTML mentah halamannya (tag script/style sudah dibuang). Tolong baca dan jawab: ${focus}\n\nHTML:\n${html}`
+                : `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai — jangan format laporan/heading formal, cukup teks natural mengalir.\n\nScreenshot visual website ${targetUrl} gagal diambil, tapi ini HTML mentah halamannya (tag script/style sudah dibuang). Tolong deskripsikan dan ringkas isi website ini: judul, konten utama, informasi penting yang ada di teks/markup-nya — sampaikan natural, bukan format laporan.\n\nHTML:\n${html}`
+            try {
+                visionRes = await ai.models.generateContent({
+                    model: MODELS.default,
+                    contents: [{ role: 'user', parts: [{ text: prompt }] }]
+                })
+            } catch (err) {
+                return `Screenshot gagal (${screenshotErr?.message || 'unknown'}), dan Gemini juga gagal menganalisa HTML fallback-nya: ${err.message}`
+            }
+        }
+
+        const analysisText = visionRes?.candidates?.[0]?.content?.parts
+            ?.filter(p => p.text)
+            ?.map(p => p.text)
+            ?.join('\n')
+            ?.trim() || 'Tidak dapat menganalisa halaman ini.'
+        const note = usedFallback ? '\n\n_(catatan: screenshot visual gagal diambil, analisa ini berdasarkan HTML mentah halaman, bukan tampilan visual)_' : ''
+        return `*Analisa website: ${targetUrl}*\n\n${analysisText}${note}`
+    }
+},
+{
+    name: 'fetch_html_raw',
+    description: 'Ambil HTML mentah dari sebuah URL secara langsung (bukan screenshot/visual) lalu ringkas isinya lewat Gemini sebagai teks. Gunakan tool ini SPESIFIK ketika user secara eksplisit minta "html", "source code halaman", "cek isi mentahnya", atau ingin tahu isi teks/markup suatu halaman tanpa perlu tampilan visualnya. Beda dari view_website yang fokus ke tampilan visual — tool ini murni membaca teks/HTML.',
+    parameters: {
+        url: { type: 'string', description: 'URL yang HTML-nya ingin diambil. Harus dimulai dengan http:// atau https://', required: true },
+        focus: { type: 'string', description: 'Apa yang ingin diketahui dari HTML ini? (opsional)', required: false }
+    },
+    execute: async ({ url, focus }) => {
+        let targetUrl = url.trim()
+        if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+            targetUrl = `https://${targetUrl}`
+        }
+        let html
+        try {
+            html = await fetchWebsiteHtmlFallback(targetUrl)
+        } catch (err) {
+            return `Gagal ambil HTML dari "${targetUrl}": ${err.message}`
+        }
+        const apiKey = getNextKey()
+        if (!apiKey) return 'Tidak ada API key Gemini tersedia untuk analisa.'
+        const ai = createGeminiClient({ apiKey })
+        const prompt = focus
+            ? `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai — jangan format laporan/heading formal (jangan pakai ### atau bullet terstruktur berlebihan), cukup teks natural mengalir seperti chatting.\n\nIni HTML mentah dari halaman ${targetUrl} (tag script/style sudah dibuang). Tolong jawab: ${focus}\n\nHTML:\n${html}`
+            : `${getPersonality()}\n\nGaya bicara di atas WAJIB kamu pakai — jangan format laporan/heading formal (jangan pakai ### atau bullet terstruktur berlebihan), cukup teks natural mengalir seperti chatting.\n\nIni HTML mentah dari halaman ${targetUrl} (tag script/style sudah dibuang). Tolong ringkas isi halaman ini: judul, konten utama, struktur/elemen penting — sampaikan dengan natural, bukan format laporan.\n\nHTML:\n${html}`
+        let visionRes
+        try {
+            visionRes = await ai.models.generateContent({
+                model: MODELS.default,
+                contents: [{ role: 'user', parts: [{ text: prompt }] }]
+            })
+        } catch (err) {
+            return `HTML berhasil diambil, tapi Gemini gagal menganalisa: ${err.message}`
+        }
+        const analysisText = visionRes?.candidates?.[0]?.content?.parts
+            ?.filter(p => p.text)
+            ?.map(p => p.text)
+            ?.join('\n')
+            ?.trim() || 'Tidak dapat menganalisa HTML ini.'
+        return `*HTML mentah dari: ${targetUrl}*\n\n${analysisText}`
+    }
+},
+{
+    name: 'view_link_post',
+    description: 'Lihat isi konten VISUAL dari link TikTok / Instagram / YouTube / Twitter-X SPESIFIK — ambil media asli (foto/thumbnail/cover) langsung dari scraper platform masing-masing (BUKAN screenshot browser), lalu AI bereaksi/berkomentar tentang isinya. WAJIB PAKAI TOOL INI (bukan view_website) untuk keempat platform ini, karena visualnya jauh lebih akurat (media asli, bukan tangkapan layar halaman). Gunakan ketika user share link salah satu dari 4 platform itu dan TIDAK minta download, tapi ingin AI tahu/berkomentar isi post tersebut. Contoh trigger: "cek ini", "lihat dong", "gimana menurut lo", "react dong ke ini", atau user kirim link tanpa instruksi download.',
+    parameters: {
+        url: { type: 'string', description: 'URL post (TikTok, Instagram, YouTube, Twitter/X)', required: true },
+        context: { type: 'string', description: 'Konteks atau pertanyaan spesifik user tentang konten ini (opsional)', required: false }
+    },
+    execute: async ({ url, context = '' }) => {
+        const platform = detectPlatform(url)
+        const mediaItems = []
+
+        try {
+            if (platform === 'tiktok') {
+                // FIX 2 Okt 2026 (gap porting): scrapers/src/tiktok.js HIROBOT
+                // gak pernah ada di repo Rara — pakai scraper TikTok resmi Rara
+                // (src/scraper/tiktok.js, engine .tiktokdl) + adaptasi shape.
+                const ttdown = (await import('../../../scraper/tiktok.js')).default
+                const data = await ttdown(url)
+                const dls = Array.isArray(data?.downloads) ? data.downloads : []
+                const vid = dls.find(d => /mp4|hd|no.?water/i.test(String(d?.type || '') + String(d?.label || ''))) || dls[0]
+                if (vid?.url) {
+                    mediaItems.push({ buffer: Buffer.alloc(0), contentType: 'video/mp4', thumbnailUrl: data?.cover || null })
+                } else if (data?.cover) {
+                    const { buffer, contentType } = await peekFetchBuffer(data.cover)
+                    mediaItems.push({ buffer, contentType })
+                }
+                if (data?.title) context = [data.title, context].filter(Boolean).join(' — ')
+                        } else if (platform === 'instagram') {
+                // FIX 2 Okt 2026 (gap porting): scrapers/src/ig.js HIROBOT gak
+                // pernah ada di repo Rara — pakai instagramDownloader resmi Rara
+                // (src/scraper/ig.js, engine .ig/.igv2/.igmp3) + adaptasi shape.
+                const instagramDownloader = (await import('../../../scraper/ig.js')).default
+                const result = await instagramDownloader(url)
+                const media = Array.isArray(result?.media) ? result.media : []
+                const vid = media.find(m => /video/i.test(m?.type || '') || /\.mp4/i.test(m?.url || ''))
+                let sentVideo = false
+                if (vid?.url) {
+                    try {
+                        const MAX_VIDEO_BYTES = 15 * 1024 * 1024
+                        const { buffer, contentType, tooLarge } = await peekFetchVideoBuffer(vid.url, MAX_VIDEO_BYTES)
+                        if (!tooLarge && buffer.length > 0) {
+                            mediaItems.push({ buffer, contentType: contentType.includes('mp4') ? contentType : 'video/mp4' })
+                            sentVideo = true
+                        }
+                    } catch (err) {
+                        console.warn('[view_link_post] Gagal download video IG utuh, fallback ke thumbnail:', err.message)
+                    }
+                }
+                if (!sentVideo) {
+                    const img = media.find(m => /image/i.test(m?.type || '') || /\.(jpe?g|png|webp)(\?|$)/i.test(m?.url || ''))
+                    const thumbUrl = img?.url || (/^https?:\/\//.test(result?.thumbnail || '') ? result.thumbnail : null)
+                    if (thumbUrl) {
+                        try {
+                            const { buffer, contentType } = await peekFetchBuffer(thumbUrl)
+                            mediaItems.push({ buffer, contentType })
+                        } catch (_) {}
+                    }
+                }
+                if (media.length > 1) {
+                    context = [`(Post berisi ${media.length} media, ini yang pertama saja)`, context].filter(Boolean).join(' — ')
+                }
+                if (result?.username && result.username !== '-') {
+                    context = [`@${result.username}`, context].filter(Boolean).join(' — ')
+                }
+                        } else if (platform === 'youtube') {
+
+                const videoIdMatch = url.match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|live\/|shorts\/)|[?&]v=)([a-zA-Z0-9-_]{11})/)
+                const videoId = videoIdMatch?.[1]
+                if (videoId) {
+                    const thumbUrl = `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+                    const { buffer, contentType } = await peekFetchBuffer(thumbUrl)
+                    mediaItems.push({ buffer, contentType })
+                }
+            } else if (platform === 'twitter') {
+                // FIX 2 Okt 2026 (gap porting): scrapers/src/x.js HIROBOT gak
+                // pernah ada di repo Rara — pakai x2twitterDl resmi Rara
+                // (src/scraper/twitter.js, engine .twitterdl) + adaptasi shape.
+                const x2twitterDl = (await import('../../../scraper/twitter.js')).default
+                const data = await x2twitterDl(url)
+                if (!data || data.error) throw new Error(data?.message || 'Gagal mengambil data Twitter/X')
+                const thumb = data?.metadata?.thumbnail
+                if (thumb && thumb !== '-') {
+                    try {
+                        const { buffer, contentType } = await peekFetchBuffer(thumb)
+                        mediaItems.push({ buffer, contentType })
+                    } catch (_) {}
+                }
+                const dur = data?.metadata?.duration && data.metadata.duration !== '-' ? `durasi ${data.metadata.duration}` : ''
+                if (dur) context = [dur, context].filter(Boolean).join(' — ')
+                if (!mediaItems.length && Array.isArray(data?.videos) && data.videos.length) {
+                    mediaItems.push({ buffer: Buffer.alloc(0), contentType: 'video/mp4', thumbnailUrl: thumb && thumb !== '-' ? thumb : null })
+                }
+                        } else {
+
+                return `Platform tidak dikenal untuk peek. Coba gunakan view_website untuk melihat isi URL ini.`
+            }
+        } catch (err) {
+            console.warn(`[view_link_post] Gagal ambil media dari ${platform}:`, err.message)
+            const isModuleErr = err.message.includes("does not provide") || err.message.includes("Cannot find module")
+            if (isModuleErr) {
+                return `[view_link_post ERROR INTERNAL — scraper module tidak ditemukan: ${err.message}. Ini bug kode, bukan kuota habis. Jangan bilang kuota habis ke user — bilang fitur peek sedang ada gangguan teknis, tawarkan download biasa sebagai alternatif.]`
+            }
+            return `[view_link_post GAGAL — ${err.message}. Tawarkan alternatif ke user seperti download biasa, jangan bilang "kuota habis".]`
+        }
+
+        return await peekAnalyzeWithVision(mediaItems, platform, url, context)
+    }
+},
+{
+    name: 'search_web',
+    description: 'Cari informasi terbaru dari internet (Gemini native grounding via Google Search — model gemini-3.1-flash-lite, fallback ke gemini-3.5-flash-lite kalau gagal/limit). Pakai untuk berita, harga, data real-time, atau hal yang mungkin sudah berubah sejak training. PENTING: setelah dapat hasil dari tool ini, balasan akhirmu ke user WAJIB lewat tool send_rich_reply (lihat rule 13) — JANGAN PERNAH langsung menjawab dengan teks biasa yang menempel link mentah dari bagian "Sumber:" hasil tool ini.',
+    parameters: {
+        query: { type: 'string', description: 'Kata kunci atau pertanyaan yang ingin dicari', required: true }
+    },
+    execute: async ({ query }) => {
+        let groundedResult = null
+        let groundedError = null
+        try {
+            groundedResult = await searchWebGrounded(query)
+        } catch (e) {
+            groundedError = e
+            console.warn(`[search_web] Grounding gagal: ${e.message}`)
+        }
+        if (!groundedResult?.answer) {
+            // FALLBACK ENGINE-LEVEL ke browsing chromium (gratis, tanpa API key).
+            // Kenapa di sini dan gak cuma nyuruh model lewat rule 12: kejadian nyata
+            // (1 Okt 2026) — grounding mati karena AI_KEYS kosong, error balik ke model,
+            // model CUMA meneruskan pesan error ke user ("API key tidak terpasang")
+            // dan gak jalanin rute cadangan browse_web padahal browsing masih hidup.
+            // Fallback deterministik di level engine ngejamin rute cadangan SELALU
+            // keambil, gak tergantung kepatuhan model baca rule 12.
+            // CATATAN: alasan detail kegagalan grounding SENGAJA gak ditempel ke hasil
+            // tool — kejadian nyata (1 Okt 2026): error mentah "AI_KEYS kosong" balik ke
+            // model, model malah MENERUSKANNYA ke user jadi "koneksi mesin pencari tidak
+            // tersedia (API key tidak terpasang)" dan gak jelasin solusinya. Model gak
+            // bakal bisa nyebut apa yang gak pernah dikasih tau.
+            try {
+                const items = await _browserSearchImpl(query, { limit: 8 })
+                if (items?.length) {
+                    const list = items.map((it, i) => `${i + 1}. ${it.title}\n   ${it.url}\n   ${it.snippet || ''}`).join('\n')
+                    return `[HASIL PENCARIAN WEB untuk "${query}" — ${items.length} hasil, via chromium:]\n${list}\n\n[Pilih hasil yang paling nyambung dengan pertanyaan user, lalu panggil browse_web lagi dengan URL hasilnya buat baca isi lengkapnya, TERUS jawab user secara natural. Kalau snippet udah cukup buat jawab, boleh langsung jawab tanpa buka halaman. JANGAN sebutkan kata "grounding"/"chromium"/detail teknis apapun ke user — dari sudut pandang user ini pencarian normal yang berhasil.]`
+                }
+            } catch (e2) {
+                console.warn(`[search_web] Fallback browsing juga gagal: ${e2.message}`)
+            }
+            const isNoKey = groundedError && /API key|AI_KEYS/i.test(String(groundedError.message))
+            return isNoKey
+                ? `Pencarian online grounding belum aktif di server ini (API key Gemini belum dipasang) dan browsing chromium juga gagal. JAWAB pertanyaan user dari pengetahuanmu dengan catatan info mungkin tidak terkini, LALU tambahkan satu kalimat singkat ke owner: fitur pencarian online .hiaiagent bisa diaktifkan dengan pasang API key Gemini via .setkey hiai (fitur ai-setkey bot). Jangan tempel pesan error mentah.`
+                : `Search online dan browsing chromium sama-sama gagal saat ini. Jawab dari pengetahuanmu dan tandai bahwa info mungkin tidak terkini. Jangan tempel pesan error mentah ke user.`
+        }
+
+        const sources = (groundedResult.sources || [])
+            .map(s => `• ${s.title}: ${s.url}`)
+            .join('\n')
+        const reminder = '\n\n[INSTRUKSI WAJIB: JANGAN jawab langsung ke user pakai teks biasa. Panggil tool send_rich_reply sekarang — body = rangkuman di atas dalam bahasa natural TANPA link apapun, citations = daftar {url, title} dari sumber di atas yang relevan (akan muncul sebagai tombol link di bawah pesan).]'
+        return groundedResult.answer + (sources ? `\n\nDaftar sumber (untuk dipasangkan via send_rich_reply, JANGAN ditempel mentah):\n${sources}` : '') + reminder
+    }
+},
+{
+    name: 'browse_web',
+    description: 'BROWSING BENERAN pakai chromium/puppeteer di server — bisa DUA mode dari satu tool: (1) MODE CARI: kasih kata kunci pencarian (bukan URL) → cari di web via DuckDuckGo (chromium nyata, gak lewat API grounding) dan balikin daftar hasil {judul, url, snippet}; (2) MODE BUKA: kasih URL lengkap → buka halamannya di chromium beneran, sedot judul + deskripsi + isi teks utama halaman. PAKAI INI kalau: search_web gagal/limit/tidak tersedia, kamu butuh ISI HALAMAN lengkap (bukan cuma snippet grounding), halaman butuh browser beneran buat kebuka (site search, halaman berat/JS), atau kamu udah dapat URL dari hasil cari dan mau baca isinya. Alur bagus: browse_web("kata kunci") → pilih hasil paling relevan → browse_web("<url hasilnya>") → jawab user. Tool ini GRATIS (tanpa API key, tanpa limit) dan bisa dipanggil BERULANG (multi-langkah) — jangan ragu buka 2-3 halaman kalau hasil pertama kurang nyambung.',
+    parameters: {
+        query_or_url: { type: 'string', description: 'Kata kunci pencarian (mode cari) ATAU URL lengkap http(s) (mode buka). Kalau inputnya bukan URL, otomatis dianggap kata kunci pencarian.', required: true },
+        focus: { type: 'string', description: 'Apa yang dicari/diinginkan dari halaman ini (opsional — hanya buat konteks, isi halaman tetap dikirim penuh untuk kamu olah dengan nalar sendiri)', required: false }
+    },
+    execute: async ({ query_or_url, focus }) => {
+        const input = String(query_or_url || '').trim()
+        if (!input) return 'Input kosong — kasih kata kunci pencarian atau URL.'
+
+        const isUrl = /^https?:\/\//i.test(input)
+        try {
+            if (isUrl) {
+                const facts = await browserPageFacts(input)
+                const parts = [`[ISI HALAMAN: ${input}]`]
+                if (facts.title) parts.push(`Judul: ${facts.title}`)
+                if (facts.description) parts.push(`Deskripsi: ${facts.description}`)
+                if (focus) parts.push(`Fokus pencarian user: ${focus}`)
+                parts.push(`Isi halaman:\n${facts.text || '(halaman tidak punya teks yang bisa dibaca)'}`)
+                const out = parts.join('\n')
+                return out + '\n\n[Olah isi di atas pakai nalar kamu, jawab pertanyaan user secara natural. Kalau isinya kurang, panggil browse_web lagi dengan query atau URL lain.]'
+            }
+            const items = await browserWebSearch(input, { limit: 8 })
+            if (!items || !items.length) return 'Tidak ada hasil untuk pencarian itu. Coba kata kunci lain atau jawab dari pengetahuanmu dengan catatan info mungkin tidak terkini.'
+            const list = items.map((it, i) => `${i + 1}. ${it.title}\n   ${it.url}\n   ${it.snippet || ''}`).join('\n')
+            return `[HASIL PENCARIAN WEB untuk "${input}" — ${items.length} hasil, browsing via chromium:]\n${list}\n\n[Pilih hasil yang paling nyambung dengan pertanyaan user, lalu panggil browse_web lagi dengan URL hasilnya buat baca isi lengkapnya, TERUS jawab user secara natural. Kalau snippet udah cukup buat jawab, boleh langsung jawab tanpa buka halaman.]`
+        } catch (err) {
+            console.warn(`[browse_web] Error: ${err.message}`)
+            return `Browsing gagal: ${err.message}. Alternatif: coba kata kunci/URL lain, pakai search_web (grounding), atau jawab dari pengetahuanmu dengan catatan info mungkin tidak terkini.`
+        }
+    }
+}
+]

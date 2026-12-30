@@ -1,0 +1,91 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { raraWrap } from "../../src/lib/rara-menu-style.js";
+import { getDatabase } from '../../src/lib/rara-database.js'
+
+const pluginConfig = {
+    name: 'editstok',
+    alias: ["editstok"],
+    category: 'owner',
+    description: '✏️ Edit stok item produk (hanya di private chat)',
+    usage: '.editstok <nomor_produk> <nomor_item>|<detail_baru>',
+    example: '.editstok 1 3|Email: baru@mail.com;;Password: newpass',
+    isOwner: true,
+    isPremium: false,
+    isGroup: false,
+    isPrivate: true,
+    cooldown: 3,
+    energi: 0,
+    isEnabled: true
+}
+
+async function handler(m, { sock }) {
+    if (m.isGroup) {
+        return m.reply(raraWrap("editstok", `🚫 *akses ditolak*\n\n` +
+            `Untuk menjaga privasi 🛡️, pengeditan stok hanya dapat dilakukan di *private chat*.\n\n` +
+            `Silakan chat bot secara langsung 📱`))
+    }
+
+    const db = getDatabase()
+    const products = db.setting('storeProducts') || []
+
+    if (products.length === 0) {
+        return m.reply(`*Belum Ada Produk.*\n\nTambahkan produk terlebih dahulu: \`${m.prefix}addproduk\` ➕`)
+    }
+
+    const text = m.text?.trim() || ''
+    const firstPipe = text.indexOf('|')
+
+    if (firstPipe === -1) {
+        return m.reply(raraWrap("editstok", `✏️ *Edit Stok*\n\n` +
+            `📋 Format: \`${m.prefix}editstok <nomor_produk> <nomor_item>|<detail_baru>\`\n\n` +
+            `📝 *contoh:*\n` +
+            `\`${m.prefix}editstok 1 3|Email: baru@mail.com;;Password: newpass\`\n\n` +
+            `Gunakan \`;;\` untuk baris baru dalam detail 🔑\n` +
+            `📋 Lihat nomor item: \`${m.prefix}liststok <nomor_produk>\`\n\n` +
+            `⚠️ _Stok yang sudah terkirim ke pembeli tidak akan berubah_ 🔒`, "guide"))
+    }
+
+    const before = text.substring(0, firstPipe).trim()
+    const newDetail = text.substring(firstPipe + 1).trim().replace(/;;/g, '\n')
+
+    const parts = before.split(/\s+/)
+    const productNo = parseInt(parts[0]) - 1
+    const itemNo = parseInt(parts[1]) - 1
+
+    if (isNaN(productNo) || productNo < 0 || productNo >= products.length) {
+        return m.reply(raraWrap("editstok", `❌ *nomor produk tidak valid.*\n\nRentang: 1-${products.length} 📋`))
+    }
+
+    const product = products[productNo]
+
+    if (product.type === 'fisik') {
+        return m.reply(`*Produk Fisik*\n\n` +
+            `Produk fisik tidak memiliki data per-item 🔑\n` +
+            `Untuk mengubah stok, gunakan:\n` +
+            `\`${m.prefix}editproduk ${productNo + 1} stok <jumlah>\``)
+    }
+
+    const stockItems = product.stockItems || []
+
+    if (isNaN(itemNo) || itemNo < 0 || itemNo >= stockItems.length) {
+        return m.reply(`❌ *Nomor Item Tidak Valid.*\n\nRentang: 1-${stockItems.length}\n\n📋 Lihat daftar: \`${m.prefix}liststok ${productNo + 1}\``)
+    }
+
+    if (!newDetail || newDetail.length < 3) {
+        return m.reply(raraWrap("Detail terlalu pendek.", `Minimal 3 karakter diperlukan 🔑`))
+    }
+
+    const oldDetail = stockItems[itemNo].detail
+    stockItems[itemNo].detail = newDetail
+    stockItems[itemNo].updatedAt = new Date().toISOString()
+
+    db.setting('storeProducts', products)
+    return m.reply(`✅ *Stok Diperbarui*\n\n` +
+        `🏷️ Produk: *${product.name}*\n` +
+        `🔑 Item #${itemNo + 1}\n\n` +
+        `❌ Sebelum:\n\`${oldDetail.replace(/\n/g, ' ').substring(0, 50)}\`\n\n` +
+        `✅ Sesudah:\n\`${newDetail.replace(/\n/g, ' ').substring(0, 50)}\`\n\n` +
+        `⚠️ _Perubahan hanya berlaku untuk item yang belum dikirim ke pembeli_ 🔒`)
+}
+
+export { pluginConfig as config, handler }

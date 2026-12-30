@@ -1,0 +1,49 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import te from "../../src/lib/rara-error.js";
+import raraApi from "../../src/lib/rara-apimanager.js";
+import { raraWrap } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+  name: "tts",
+  alias: ["tts"],
+  category: "tts",
+  description: "Google Text To Speech",
+  usage: ".tts <text>",
+  example: ".tts halo semua",
+  cooldown: 10,
+  energi: 1,
+  isEnabled: true,
+};
+
+async function handler(m, { sock }) {
+  const text = m.text?.trim();
+
+  if (!text) {
+    { const __navText = `🎤 *google tts*\n\nGunakan:\n${m.prefix}tts halo dunia`; return await m.reply( __navText, "tts"); };
+  }
+
+
+  async function textToSpeech2(text) {
+    try {
+      const response = await raraApi.nexray.geminiTts(text);
+      return response;
+    } catch (error) {
+      return error;
+    }
+  }
+
+  try {
+    const t = await textToSpeech2(text);
+    await sock.sendMessage(
+      m.chat,
+      {
+        audio: { url: t.result },
+        mimetype: "audio/mpeg",
+      },
+      { quoted: m },
+    );
+  } catch (err) {
+    m.reply(raraWrap("tts", te(m.prefix, m.command, m.pushName), "error"));
+  }
+}
+
+export { pluginConfig as config, handler };

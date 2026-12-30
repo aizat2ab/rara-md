@@ -1,0 +1,84 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { getDatabase } from "../../src/lib/rara-database.js";
+import { raraWrap, raraLine } from "../../src/lib/rara-menu-style.js";
+
+const pluginConfig = {
+  name: "antilinkall",
+  alias: ["antilinkall"],
+  category: "group",
+  description: "Anti semua jenis link (deteksi domain extension)",
+  usage: ".antilinkall <on/off/metode> [kick/remove]",
+  example: ".antilinkall on",
+  isOwner: false,
+  isPremium: false,
+  isGroup: true,
+  isPrivate: false,
+  cooldown: 3,
+  energi: 0,
+  isEnabled: true,
+  isAdmin: true,
+  isBotAdmin: true,
+};
+
+function handler(m, { sock }) {
+  const db = getDatabase();
+  const option = m.text?.toLowerCase()?.trim();
+
+  if (!option) {
+    const groupData = db.getGroup(m.chat) || {};
+    const status = groupData.antilinkall || "off";
+    const mode = groupData.antilinkallMode || "remove";
+
+    return m.reply(raraWrap("Antilink All", 
+        `Status: *${status === "on" ? "Aktif ✅" : "Nonaktif ❌"}*\n` +
+        `Mode: *${mode.toUpperCase()}*\n\n` +
+        `*DETEKSI:*\n` +
+        `https:// / http:// (dengan protokol)\n` +
+        `www. (subdomain)\n` +
+        `Domain extension (.com, .id, .io, .net, dll)\n` +
+        `Shortlink (bit.ly, t.me, tinyurl, dll)\n\n` +
+        `*Cara Pakai:*\n` +
+        `*${m.prefix}antilinkall on* — Aktifkan\n` +
+        `*${m.prefix}antilinkall off* — Nonaktifkan\n` +
+        `*${m.prefix}antilinkall metode kick* — Mode kick user\n` +
+        `*${m.prefix}antilinkall metode remove* — Mode hapus pesan`));
+  }
+
+  if (option === "on") {
+    db.setGroup(m.chat, { antilinkall: "on" });
+    return m.reply(raraWrap("antilinkall", `✅ *Antilink All Aktif*\n\n` +
+        `Semua link akan dideteksi otomatis\nMendeteksi domain extension, bukan hanya http/https`));
+  }
+
+  if (option === "off") {
+    db.setGroup(m.chat, { antilinkall: "off" });
+    return m.reply(raraWrap("Antilinkall", `Antilink All Nonaktif\n\nLink tidak akan difilter lagi`, "error"));
+  }
+
+  if (option.startsWith("metode")) {
+    const method = m.args?.[1]?.toLowerCase();
+    if (method === "kick") {
+      db.setGroup(m.chat, { antilinkall: "on", antilinkallMode: "kick" });
+      return m.reply(raraWrap("Antilinkall", `Antilink All — Mode Kick\n\nUser yang kirim link akan di-kick`, "success"));
+    } else if (method === "remove" || method === "delete") {
+      db.setGroup(m.chat, { antilinkall: "on", antilinkallMode: "remove" });
+      return m.reply(raraWrap("Antilinkall", `Antilink All — Mode Delete\n\nPesan dengan link akan dihapus`, "success"));
+    } else {
+      return m.reply(raraWrap("Antilinkall", `Metode Tidak Valid\n\nGunakan kick atau remove\n💡 Contoh: ${m.prefix}antilinkall metode kick`, "error"));
+    }
+  }
+
+  if (option === "kick") {
+    db.setGroup(m.chat, { antilinkall: "on", antilinkallMode: "kick" });
+    return m.reply(raraWrap("Antilinkall", `Antilink All — Mode Kick\n\nUser yang kirim link akan di-kick`, "success"));
+  }
+
+  if (option === "remove" || option === "delete") {
+    db.setGroup(m.chat, { antilinkall: "on", antilinkallMode: "remove" });
+    return m.reply(raraWrap("Antilinkall", `Antilink All — Mode Delete\n\nPesan dengan link akan dihapus`, "success"));
+  }
+
+  return m.reply(raraWrap("Antilinkall", `Opsi Tidak Valid\n\nGunakan on, off, metode kick, atau metode remove`, "error"));
+}
+
+export { pluginConfig as config, handler };

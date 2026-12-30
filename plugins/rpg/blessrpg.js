@@ -1,0 +1,38 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+// RPG Bless — Blessing harian random buff
+import { ensureRpg, saveRpg } from "../../src/lib/rara-rpg-service.js";
+import { animGeneric } from "../../src/lib/rara-rpg-anim.js";
+import { raraRpgBox } from "../../src/lib/rara-games.js";
+
+const pluginConfig = {
+  name: "bless", alias: ["bless", "blessrpg", "berkat"],
+  category: "rpg", description: "Terima blessing harian (random buff)",
+  usage: ".bless", example: ".bless",
+  isOwner: false, isPremium: false, isGroup: false, isPrivate: false, cooldown: 30, energi: 0, isEnabled: true,
+};
+
+const BUFFS = [
+  { name: "+10 ATK", apply: rpg => rpg.atk += 10 },
+  { name: "+20 DEF", apply: rpg => rpg.def += 20 },
+  { name: "+15 HP", apply: rpg => { rpg.hp = Math.min(rpg.hp + 15, rpg.maxHp); } },
+  { name: "+5 SPD", apply: rpg => rpg.spd += 5 },
+  { name: "+10% Crit", apply: rpg => rpg.critRate += 10 },
+];
+
+async function handler(m, { sock }) {
+  try {
+    const rpg = ensureRpg(m, m.pushName);
+    if (!rpg) return m.reply(raraRpgBox("blessrpg", "RPG belum siap.", "error"));
+  await animGeneric(m, sock, "🙏", "Blessing");
+    if (rpg.lastBless && Date.now() - rpg.lastBless < 86400000) return m.reply(raraRpgBox("blessrpg", "Kamu sudah menerima bless hari ini.", "info"));
+    const buff = BUFFS[Math.floor(Math.random() * BUFFS.length)];
+    buff.apply(rpg);
+    rpg.lastBless = Date.now();
+    saveRpg(m, rpg);
+    await m.react("🐣");
+    return m.reply(raraRpgBox("blessrpg", `💠 Kamu diberkati hari ini!\nEffect: *${buff.name}*`, "success"));
+  } catch (e) {
+    return m.reply(raraRpgBox("blessrpg", "Terjadi error.", "error"));
+  }
+}
+export { pluginConfig as config, handler };

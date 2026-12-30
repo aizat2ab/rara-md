@@ -1,0 +1,62 @@
+// RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
+import { getDatabase } from '../../src/lib/rara-database.js'
+import { calculateLevel, getRole, addExpWithLevelCheck } from '../../src/lib/rara-level.js'
+import { raraError, raraEmpty, raraGuide, raraNoInput, raraWrap, raraLine } from "../../src/lib/rara-menu-style.js";
+const pluginConfig = {
+    name: 'addlevel',
+    alias: ["addlevel"],
+    category: 'owner',
+    description: 'Tambah level user (via exp)',
+    usage: '.addlevel <jumlah> @user',
+    example: '.addlevel 5 @user',
+    isOwner: true,
+    isPremium: false,
+    isGroup: false,
+    isPrivate: false,
+    cooldown: 3,
+    energi: 0,
+    isEnabled: true
+}
+
+function extractTarget(m) {
+    if (m.quoted) return m.quoted.sender
+    if (m.mentionedJid?.length) return m.mentionedJid[0]
+    return null
+}
+
+async function handler(m, { sock }) {
+    const db = getDatabase()
+    const args = m.args
+    
+    const numArg = args.find(a => !isNaN(a) && !a.startsWith('@'))
+    let levels = parseInt(numArg) || 0
+    
+    let targetJid = await extractTarget(m)
+    
+    if (!targetJid && levels > 0) {
+        targetJid = m.sender
+    }
+    
+    if (!targetJid || levels <= 0) {
+        return m.reply( raraWrap("addlevel", `📊 *Add Level*\n\n` +
+            "" +
+            `> \`.addlevel <jumlah>\` - ke diri sendiri\n` +
+            `> \`.addlevel <jumlah> @user\` - ke orang lain\n` +
+            `---\n\n` +
+            `Contoh: \`${m.prefix}addlevel 5\``, "guide"), "addlevel")
+    }
+    
+    if (levels <= 0) {
+        return m.reply(raraWrap("Addlevel", `❌ *Gagal*\n\nJumlah level harus lebih dari 0`))
+    }
+    
+    const user = db.getUser(targetJid) || db.setUser(targetJid)
+    
+    const oldLevel = calculateLevel(user.exp || 0)
+    const expToAdd = levels * 20000
+    
+    const addResult = addExpWithLevelCheck(sock, m, db, user, expToAdd)
+    await m.reply(raraWrap("Addlevel", `✅ Berhasil menambahkan level *@${targetJid.split('@')[0]}* sebanyak *${levels} Level*\n\nKini dia mempunyai *${addResult.newLevel || calculateLevel(user.exp)}* level. dan memiliki role *${getRole(addResult.newLevel || calculateLevel(user.exp))}*`))
+}
+
+export { pluginConfig as config, handler }
