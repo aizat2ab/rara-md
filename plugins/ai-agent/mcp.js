@@ -65,6 +65,21 @@ const MCP_PRESETS = {
   },
 }
 
+export async function installMcpPreset(name) {
+  const presetName = String(name || "").toLowerCase().trim();
+  const preset = MCP_PRESETS[presetName];
+  if (!preset) throw new Error(`preset "${presetName}" gak ada`);
+  if (preset.type !== "http" || preset.needsToken) {
+    throw new Error("preset ini butuh proses/credential tambahan; pasang manual lewat command .mcp preset add");
+  }
+  await mcpAddServer(presetName, { type: "http", url: preset.url });
+  let tools = [];
+  let error = "";
+  try { tools = await mcpTestServer(presetName); }
+  catch (e) { error = String(e?.message || e).slice(0, 100); }
+  return { name: presetName, tools, error };
+}
+
 const pluginConfig = {
   name: "mcp",
   alias: ["mcp", "mcptools"],

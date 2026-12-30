@@ -188,11 +188,11 @@ async function executeCommand(action, m, sock, botConfig) {
 
 const pluginConfig = {
   name: "raraagent",
-  alias: ["raraagent", "novaagent"], // request owner: cmd utama aja, tanpa alias lain
+  alias: ["raraagent", "raraaiagent", "novaagent"],
   category: "ai",
   description: "Rara Agent — ngatur grup, ngobrol multi-turn nyambung, scan gambar, & jalanin command bot via bahasa natural",
-  usage: ".raraagent <perintah/pertanyaan>\n.raraagent (reply/kirim gambar) — scan gambar: selesaikan tugas, baca foto, dll\n.raraagent reset — hapus sesi chat\n.raraagent pakai suara — jawaban dibacakan jadi VN\n.raraagent suara <gadis/ardi/dll> — pilih suara\n.raraagent suara off — matikan mode suara",
-  example: ".raraagent tutup grup\n.raraagent apa itu nodejs\n.raraagent carikan musik faded\n.raraagent kick @user\n.raraagent (reply foto soal) selesaikan soal ini",
+  usage: ".raraaiagent <perintah/pertanyaan> | .raraagent <perintah/pertanyaan>\n.raraagent (reply/kirim gambar) — scan gambar: selesaikan tugas, baca foto, dll\n.raraagent reset — hapus sesi chat\n.raraagent pakai suara — jawaban dibacakan jadi VN\n.raraagent suara <gadis/ardi/dll> — pilih suara\n.raraagent suara off — matikan mode suara",
+  example: ".raraaiagent tutup grup\n.raraagent apa itu nodejs\n.raraagent carikan musik faded\n.raraagent kick @user\n.raraagent (reply foto soal) selesaikan soal ini",
   isOwner: false,
   isPremium: false,
   isGroup: false,

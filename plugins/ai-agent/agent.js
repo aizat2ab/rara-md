@@ -40,11 +40,11 @@ JANGAN pernah memotong kode / placeholder TODO / kode segitiga-python. Kode HARU
 
 const pluginConfig = {
   name: "aisuperagent",
-  alias: ["aisuperagent"], // request owner: cmd utama aja, tanpa alias lain
+  alias: ["aisuperagent", "aiagent"],
   category: "ai agent",
   description: "AI Agent serba bisa — browsing web, otomasi grup, scan/generate gambar, jalanin fitur, buat fitur baru, bikin kode, unduh file, bikin file, baca halaman, skill (kbbi/gempa/hoki/lirik/dll), tool MCP, persona, inget percakapan, ngobrol pakai vn",
-  usage: ".aisuperagent <tugas>",
-  example: ".aisuperagent cek arti kata makan pakai skill kbbi, terus tanya deepwiki apa itu react",
+  usage: ".aiagent <tugas> | .aisuperagent <tugas>",
+  example: ".aiagent cek arti kata makan pakai skill kbbi, terus tanya deepwiki apa itu react",
   isOwner: false, isPremium: false, isGroup: false, isPrivate: false,
   cooldown: 20, energi: 3, isEnabled: true,
 };
@@ -608,6 +608,24 @@ function buildLegacyExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = nu
 
   // 🔌 mcp — panggil tool server MCP terpasang (context7/deepwiki/mslearn/gitmcp/dll)
   const mcp = deps.mcp || (async (t) => {
+    const action = String(t.action || "call").toLowerCase().trim();
+    if (action === "install") {
+      if (!m.isOwner) return { ok: false, msg: "Pasang server MCP cuma bisa dilakukan owner bot" };
+      const preset = String(t.preset || "").toLowerCase().trim();
+      if (!preset) return { ok: false, msg: "Sebutin preset MCP publik yang mau dipasang (context7, deepwiki, mslearn, gitmcp)" };
+      try {
+        const { installMcpPreset } = await import("./mcp.js");
+        const result = await installMcpPreset(preset);
+        const availableTools = result.tools.map((entry) => String(entry?.name || "")).filter(Boolean).slice(0, 10);
+        const note = availableTools.length
+          ? `${result.tools.length} tool siap dipakai: ${availableTools.join(", ")}`
+          : `terpasang, tapi tool belum terverifikasi${result.error ? `: ${result.error}` : ""}`;
+        return { ok: true, msg: `MCP ${preset} ${note}.` };
+      } catch (e) {
+        return { ok: false, msg: `Gagal pasang MCP ${preset}: ${e?.message || "error"}` };
+      }
+    }
+    if (action !== "call") return { ok: false, msg: "Aksi MCP harus call atau install" };
     const server = String(t.server || "").toLowerCase().trim();
     const tool = String(t.mcpTool || "").trim();
     if (!server || !tool) return { ok: false, msg: "Sebutin server + tool MCP-nya (contoh: server deepwiki, mcpTool ask_question)" };

@@ -103,8 +103,14 @@ export function installBuiltinTools() {
   });
   defineTool({
     name: "mcp", order: 90, doing: "manggil tool MCP",
-    desc: "PANGGIL TOOL SERVER MCP (dokumentasi library/repo/docs) — server + mcpTool persis dari TOOLBOX",
-    args: { server: { required: true, max: 40 }, mcpTool: { required: true, max: 60 }, data: { type: "any", desc: "args objek" } },
+    desc: "PANGGIL tool MCP yang terpasang, atau owner memasang preset MCP publik yang aman dan sudah dikurasi. Install hanya jika user owner memintanya secara eksplisit.",
+    args: {
+      action: { enum: ["call", "install"], desc: "call untuk tool terpasang; install untuk preset HTTP publik" },
+      server: { max: 40 },
+      mcpTool: { max: 60 },
+      data: { type: "any", desc: "args objek" },
+      preset: { enum: ["context7", "deepwiki", "mslearn", "gitmcp"], desc: "nama preset publik" },
+    },
     example: { server: "deepwiki", mcpTool: "ask_question", data: { repoName: "facebook/react", question: "apa itu React" } },
     run: L("mcp"),
   });

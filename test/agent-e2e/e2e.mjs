@@ -290,6 +290,65 @@ w("\n— MODE TOOLS: cap 4 + tool gak dikenal difilter —");
   check("cap 4 tools", calls2.length === 4, String(calls2.length));
 }
 
+w("\n— MODE TOOLS: multi-round tool calls and finish response —");
+{
+  resetAgentDeps();
+  const calls = [];
+  setAgentDeps({
+    aiChat: async (prompt) => {
+      if (String(prompt).includes("Hasil pemanggilan tool sebelumnya")) {
+        return calls.length === 1
+          ? `{"mode":"tools","tools":[{"tool":"command","cmd":"second"}]}`
+          : `{"mode":"done","answer":"Selesai setelah dua langkah."}`;
+      }
+      return `{"mode":"tools","tools":[{"tool":"command","cmd":"first"}]}`;
+    },
+    search: async () => ({ items: [] }),
+    preview: async () => ({ text: "" }),
+  });
+  const r = await runAgent("jalankan dua langkah", {
+    execTools: { command: async (tool) => { calls.push(tool.cmd); return { ok: true, msg: `.${tool.cmd} selesai` }; } },
+  });
+  check("dua tool dipanggil berurutan", calls.join(",") === "first,second", calls.join(","));
+  check("jawaban final planner digunakan", r.answer.includes("Selesai setelah dua langkah."));
+  check("langkah tool tercatat", r.steps.filter(step => step.phase === "tools").length === 2);
+}
+
+w("\n— MODE TOOLS: planner mengulang call identik dicegah —");
+{
+  resetAgentDeps();
+  let executions = 0;
+  const samePlan = `{"mode":"tools","tools":[{"tool":"command","cmd":"once"}]}`;
+  setAgentDeps({
+    aiChat: async () => samePlan,
+    search: async () => ({ items: [] }),
+    preview: async () => ({ text: "" }),
+  });
+  const r = await runAgent("jangan ulangi", {
+    execTools: { command: async () => { executions++; return { ok: true, msg: "selesai" }; } },
+  });
+  check("call identik dieksekusi sekali", executions === 1, String(executions));
+  check("loop berhenti setelah hasil berulang", r.steps.filter(step => step.phase === "tools").length === 1);
+}
+
+w("\n— MODE TOOLS: batas total pemanggilan lintas ronde —");
+{
+  resetAgentDeps();
+  let next = 0;
+  const batch = () => `{"mode":"tools","tools":[${Array.from({ length: 4 }, () => `{"tool":"command","cmd":"step${next++}"}`).join(",")}]}`;
+  setAgentDeps({
+    aiChat: async (prompt) => String(prompt).includes("Hasil pemanggilan tool sebelumnya") ? batch() : batch(),
+    search: async () => ({ items: [] }),
+    preview: async () => ({ text: "" }),
+  });
+  let executions = 0;
+  const r = await runAgent("kerjakan bertahap", {
+    execTools: { command: async () => { executions++; return { ok: true, msg: "ok" }; } },
+  });
+  check("maksimal 10 tool lintas semua ronde", executions === 10, String(executions));
+  check("maksimal 3 ronde", r.steps.filter(step => step.phase === "tools").length === 3);
+}
+
 w("\n— history inject: plan prompt ngandung riwayat —");
 {
   resetAgentDeps();
@@ -745,7 +804,7 @@ w("\n— plugin: no-arg → usage —");
   check("header 『 *Agent* 』 (desain lama revisi owner 3 Okt)", u.includes("『 *Agent* 』"));
   check("tanpa kaomoji + ada blok Contoh (desain lama revisi owner 3 Okt)", !/\(๑ᵔ⤙ᵔ๑\)♡/.test(u) && u.toLowerCase().includes("contoh"));
   check("contoh verbatim", u.includes(".agent <tugas apa pun>"));
-  check("pluginConfig benar", agConfig.name === "aisuperagent" && agConfig.category === "ai agent" && agConfig.isEnabled); // kategori ai agent 25 Sep
+  check("pluginConfig benar", agConfig.name === "aisuperagent" && agConfig.alias.includes("aiagent") && agConfig.category === "ai agent" && agConfig.isEnabled); // kategori ai agent 25 Sep
 }
 
 resetAgentDeps();
