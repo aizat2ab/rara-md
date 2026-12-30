@@ -64,6 +64,15 @@ export function scheduleNextSpawn(st, now = Date.now(), minDays = 3, maxDays = 7
   return st.nextSpawnAt;
 }
 
+function configuredSpawnBounds() {
+  const min = Number(process.env.WORLDEVENT_MIN_DAYS);
+  const max = Number(process.env.WORLDEVENT_MAX_DAYS);
+  return {
+    minDays: Number.isFinite(min) && min > 0 ? min : 3,
+    maxDays: Number.isFinite(max) && max > 0 ? max : 7,
+  };
+}
+
 export function getActiveEvent(st, now = Date.now()) {
   const id = st.active;
   if (!id || !st.events[id]) return null;
@@ -74,7 +83,12 @@ export function getActiveEvent(st, now = Date.now()) {
 // dipanggil scheduler tiap menit — spawn kalau waktunya tiba
 export function maybeAutoSpawn(st, now = Date.now()) {
   if (getActiveEvent(st, now)) return { spawned: false };
-  if (!st.nextSpawnAt || now < st.nextSpawnAt) return { spawned: false };
+  if (!st.nextSpawnAt) {
+    const bounds = configuredSpawnBounds();
+    scheduleNextSpawn(st, now, bounds.minDays, bounds.maxDays);
+    return { spawned: false, scheduled: true, nextSpawnAt: st.nextSpawnAt };
+  }
+  if (now < st.nextSpawnAt) return { spawned: false };
   // jenis paling jarang kejadian biar adil
   const counts = {};
   for (const ev of Object.values(st.events)) counts[ev.kind] = (counts[ev.kind] || 0) + 1;
@@ -108,7 +122,8 @@ export function spawnEvent(st, { kind, now = Date.now(), windowMs, hp }) {
   }
   st.events[ev.id] = ev;
   st.active = ev.id;
-  scheduleNextSpawn(st, now); // jadwal berikutnya bergeser
+  const bounds = configuredSpawnBounds();
+  scheduleNextSpawn(st, now, bounds.minDays, bounds.maxDays); // jadwal berikutnya bergeser
   return { ok: true, msg: ev.id, event: ev };
 }
 
@@ -301,16 +316,22 @@ export async function broadcastResult(sock, st, ev) {
 }
 
 let weTimer = null;
+let weSock = null;
 export function initWorldEventScheduler(sock, { tickMs = 60 * 1000 } = {}) {
-  if (weTimer) return;
+  if (sock) weSock = sock;
+  if (weTimer) return weTimer;
   weTimer = setInterval(async () => {
     try {
       const st = ensureWorldEventState(getDatabase());
-      for (const ev of sweepEvents(st)) await broadcastResult(sock, st, ev);
+      for (const ev of sweepEvents(st)) await broadcastResult(weSock, st, ev);
       const auto = maybeAutoSpawn(st);
-      if (auto.spawned) await broadcastSpawn(sock, st, auto.event);
+      if (auto.spawned) await broadcastSpawn(weSock, st, auto.event);
     } catch {}
   }, tickMs);
   weTimer.unref?.();
+  return weTimer;
 }
-export function stopWorldEventScheduler() { if (weTimer) { clearInterval(weTimer); weTimer = null; } }
+export function stopWorldEventScheduler() {
+  if (weTimer) { clearInterval(weTimer); weTimer = null; }
+  weSock = null;
+}

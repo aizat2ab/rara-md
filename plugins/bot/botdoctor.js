@@ -44,7 +44,7 @@ function jamStr(s) {
 async function handler(m, { config: botConfig }) {
   const db = getDatabase();
   const st = ensureBotDoctorState(db);
-  const args = (m.text || "").trim().split(/\s+/).slice(1);
+  const args = (m.text || "").trim().split(/\s+/).filter(Boolean);
   const sub = (args[0] || "").toLowerCase();
 
   try {

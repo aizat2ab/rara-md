@@ -42,6 +42,9 @@ for (const [u, lvl, atk] of [[U1, 10, 20], [U2, 6, 10], [U3, 4, 6]]) {
 
 w("\n===== 1. jadwal otomatis =====");
 {
+  const fresh = { seq: 0, events: {}, titles: {}, subscribers: [], active: "", nextSpawnAt: 0 };
+  const initial = maybeAutoSpawn(fresh, NOW);
+  check("state baru menjadwalkan spawn otomatis", initial.scheduled === true && fresh.nextSpawnAt > NOW, fresh.nextSpawnAt);
   const t = scheduleNextSpawn(st, NOW, 3, 7);
   check("nextSpawnAt 3-7 hari ke depan", t >= NOW + 3 * DAY && t <= NOW + 7 * DAY, t - NOW);
   check("belum waktunya → gak spawn", maybeAutoSpawn(st, NOW).spawned === false, "");
@@ -135,9 +138,19 @@ w("\n===== 6. subscribe & scheduler broadcast =====");
   sent.length = 0;
   await broadcastResult(fakeSock, st, r.event);
   check("broadcastResult ke langganan", sent.length === 1 && sent[0].text.includes("ditutup"), sent[0]?.text.slice(0, 40));
-  initWorldEventScheduler(fakeSock, { tickMs: 50 });
-  check("scheduler init idempotent (2x aman)", (initWorldEventScheduler(fakeSock), true));
+
+  db.data.worldEvent = { seq: 0, events: {}, titles: {}, subscribers: [G1], active: "", nextSpawnAt: 0 };
+  const schedulerState = ensureWorldEventState(db);
+  spawnEvent(schedulerState, { kind: "komet", now: Date.now() - 1000, windowMs: 10 });
+  const oldSockSent = [], newSockSent = [];
+  const oldSock = { sendMessage: async (jid, payload) => oldSockSent.push({ jid, text: payload.text }) };
+  const newSock = { sendMessage: async (jid, payload) => newSockSent.push({ jid, text: payload.text }) };
+  const timer = initWorldEventScheduler(oldSock, { tickMs: 25 });
+  const reboundTimer = initWorldEventScheduler(newSock, { tickMs: 25 });
+  await new Promise((resolve) => setTimeout(resolve, 80));
   stopWorldEventScheduler();
+  check("scheduler init idempotent dan timer sama", timer === reboundTimer && !!timer);
+  check("scheduler broadcast memakai socket terbaru", oldSockSent.length === 0 && newSockSent.some((x) => x.text.includes("EVENT SELESAI")), JSON.stringify({ old: oldSockSent.length, fresh: newSockSent.length }));
 }
 
 w("\n===== 7. animasi khas per jenis =====");

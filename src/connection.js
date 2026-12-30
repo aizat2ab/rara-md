@@ -45,7 +45,10 @@ import { initRefill } from "./lib/rara-auto-refill.js";
 import { initRenewalReminder } from "./lib/rara-auto-renewal.js";
 import { startWeatherRealtimeScheduler } from "./lib/rara-weather-realtime-scheduler.js";
 import { getAuthKey, verifyAuth, getOwnerContact } from "./lib/auth/auth.js";
-import { trackMessage as pulseTrack } from "../plugins/smart/autopulse.js";
+import {
+  trackMessage as pulseTrack,
+  restoreAutoPulse,
+} from "../plugins/smart/autopulse.js";
 const groupCache = new NodeCache({ stdTTL: 5 * 60, useClones: false });
 const processedMessages = new NodeCache({ stdTTL: 30, useClones: false });
 const msgRetryCounterCache = new NodeCache({ stdTTL: 60, useClones: false });
@@ -823,6 +826,13 @@ connectionState.sock = sock;
         loadScheduledMessages(sock);
       } catch (e) {
         console.error("[Schedule] restore jadwal gagal:", e.message);
+      }
+      try {
+        const db = (await import("./lib/rara-database.js")).getDatabase();
+        const restored = restoreAutoPulse(db, sock);
+        if (restored) console.log(`[AutoPulse] ${restored} jadwal monitor dipasang ulang`);
+      } catch (e) {
+        console.error("[AutoPulse] restore gagal:", e.message);
       }
       try {
         const { restoreReminders } = await import("./lib/rara-reminder-engine.js");

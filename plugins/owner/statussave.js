@@ -24,7 +24,7 @@ const pluginConfig = {
 
 async function handler(m, { sock }) {
   const db = getDatabase();
-  const args = m.text?.trim().split(/\s+/).slice(1) || [];
+  const args = m.text?.trim().split(/\s+/).filter(Boolean) || [];
   const action = (args[0] || "status").toLowerCase();
   const cur = db.setting("autoStatusDownload") || { enabled: false };
 

@@ -134,6 +134,18 @@ await sleep(3500); // missed dieksekusi setelah 3 dtk
 t("7d terlewat dieksekusi → unfollow dipanggil lagi", calls.unfollowChannel.length >= 2, JSON.stringify(calls.unfollowChannel));
 t("7e DM terlewat ada penanda (desain modern)", calls.dm.some((d) => d.text.includes("terlewat") && d.text.includes("sempat mati")), calls.dm.map((d) => d.text.includes("terlewat")).join(","));
 
+const reboundCalls = [];
+const reboundSock = {
+  groupAcceptInvite: async (code) => { reboundCalls.push(code); },
+  sendMessage: async () => {},
+};
+const rebindTask = { id: "AJ-R3", action: "join", target: "group", link: GLINK, code: "AbCdEf12345", at: Date.now() + 200, createdAt: Date.now(), owner: OWNER, status: "pending" };
+global.raraAutojoinTasks.push(rebindTask);
+armAutojoinTask(fakeSock, rebindTask);
+initAutoJoinScheduler(reboundSock);
+await sleep(350);
+t("7f reconnect mengikat ulang timer ke socket terbaru", reboundCalls.length === 1 && reboundCalls[0] === "AbCdEf12345", JSON.stringify(reboundCalls));
+
 // ─── 8. dispatch plugin ───
 const plugin = await import(R + "/plugins/bot/autojoin.js");
 const replyTag = [];

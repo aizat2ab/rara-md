@@ -260,6 +260,31 @@ section("8. plugin — handler & gate");
   check("sub gak dikenal jujur", all.includes("tidak dikenal"));
 }
 
+section("8. scheduler reconnect");
+{
+  R._resetChatReviveForTest();
+  R._setChatReviveFileForTest(STATE_FILE);
+  R._setChatReviveNowForTest(() => NOW);
+  R._setChatReviveAiForTest(async () => "ada rekomendasi film seru buat ditonton bareng?");
+  const jid = "120363099@g.us";
+  R.enableChatRevive(jid);
+  R.setChatReviveThreshold(jid, "1");
+  R.noteChatActivity(jid, NOW - 2 * H1);
+
+  const oldSock = mkSock();
+  const newSock = mkSock();
+  const oldTickMs = process.env.CHATREVIVE_TICK_MS;
+  process.env.CHATREVIVE_TICK_MS = "10";
+  const firstTimer = R.initChatReviveScheduler(oldSock);
+  const sameTimer = R.initChatReviveScheduler(newSock);
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  R.stopChatReviveScheduler();
+  if (oldTickMs === undefined) delete process.env.CHATREVIVE_TICK_MS;
+  else process.env.CHATREVIVE_TICK_MS = oldTickMs;
+  check("reconnect reuses one scheduler timer", firstTimer === sameTimer);
+  check("scheduler sends through latest socket", oldSock.sent.length === 0 && newSock.sent.length === 1);
+}
+
 console.log(`\n─── hasil: ${PASS}/${PASS + FAIL} ${FAIL === 0 ? "PASSED ✓" : "FAILED"} ───`);
 if (FAIL > 0) { console.log(results.filter(r => r.startsWith("✗")).join("\n")); process.exit(1); }
 try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {}

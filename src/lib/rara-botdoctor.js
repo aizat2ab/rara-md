@@ -22,6 +22,7 @@ const DAY_MS = 24 * 3600 * 1000;
 const REPORT_CAP = 14;
 
 let docTimer = null;
+let docSock = null;
 let _ownerJidImpl = null;
 export function _setDoctorOwnerJidForTest(fn) { _ownerJidImpl = fn; }
 export function _clearDoctorOwnerJidForTest() { _ownerJidImpl = null; }
@@ -203,11 +204,13 @@ export async function processBotDoctorTick(sock, now = Date.now()) {
 }
 
 export function initBotDoctorScheduler(sock) {
+  if (sock) docSock = sock;
   if (docTimer) return;
-  docTimer = setInterval(() => { processBotDoctorTick(sock).catch(() => {}); }, 60 * 1000);
+  docTimer = setInterval(() => { processBotDoctorTick(docSock).catch(() => {}); }, 60 * 1000);
   docTimer.unref?.();
 }
 
 export function stopBotDoctorScheduler() {
   if (docTimer) { clearInterval(docTimer); docTimer = null; }
+  docSock = null;
 }

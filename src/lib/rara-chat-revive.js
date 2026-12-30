@@ -256,16 +256,30 @@ export async function testChatRevive(sock, jid) {
 }
 
 // ── scheduler init (dipasang di index.js schedulerInits) ──
+let _timer = null;
+let _startupTimer = null;
+let _sock = null;
+
 export function initChatReviveScheduler(sock) {
+  if (sock) _sock = sock;
+  if (_timer) return _timer;
   const TICK_MS = Number(process.env.CHATREVIVE_TICK_MS) || 10 * 60 * 1000;
-  setTimeout(async () => {
-    try { await runChatReviveTick(sock); } catch {}
-  }, 60 * 1000).unref?.();
-  const timer = setInterval(async () => {
-    try { await runChatReviveTick(sock); } catch {}
+  _startupTimer = setTimeout(async () => {
+    _startupTimer = null;
+    try { await runChatReviveTick(_sock); } catch {}
+  }, 60 * 1000);
+  _startupTimer.unref?.();
+  _timer = setInterval(async () => {
+    try { await runChatReviveTick(_sock); } catch {}
   }, TICK_MS);
-  timer.unref?.();
-  return timer;
+  _timer.unref?.();
+  return _timer;
+}
+
+export function stopChatReviveScheduler() {
+  if (_startupTimer) { clearTimeout(_startupTimer); _startupTimer = null; }
+  if (_timer) { clearInterval(_timer); _timer = null; }
+  _sock = null;
 }
 
 // ── seams khusus e2e ──

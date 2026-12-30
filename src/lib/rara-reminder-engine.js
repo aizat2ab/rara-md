@@ -136,19 +136,26 @@ export function restoreReminders(sock) {
     const db = safeDb();
     const saved = db?.setting(KEY) || [];
     const now = Date.now();
-    const activeIds = new Set(global.raraReminders.filter((r) => !r.fired).map((r) => r.id));
-    for (const r of saved) {
-      if (!r || r.fired || activeIds.has(r.id)) continue;
-      if (Number(r.fireAt) > now) {
-        global.raraReminders.push(r);
-        armReminder(sock, r);
+    const activeIds = new Set(global.raraReminders.map((r) => r?.id).filter(Boolean));
+    const restore = (reminder) => {
+      if (!reminder || reminder.fired) return;
+      if (reminder.timerId) clearTimeout(reminder.timerId);
+      if (Number(reminder.fireAt) > now) {
+        armReminder(sock, reminder);
         rearmed++;
       } else {
-        global.raraReminders.push(r);
-        r.missed = true;
-        armReminder(sock, r);
+        reminder.missed = true;
+        armReminder(sock, reminder);
         missed++;
       }
+    };
+
+    for (const reminder of global.raraReminders) restore(reminder);
+    for (const r of saved) {
+      if (!r || r.fired || activeIds.has(r.id)) continue;
+      activeIds.add(r.id);
+      global.raraReminders.push(r);
+      restore(r);
     }
     persistReminders();
   } catch {}

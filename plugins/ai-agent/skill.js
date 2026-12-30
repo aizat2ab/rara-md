@@ -32,7 +32,7 @@ const pluginConfig = {
 };
 
 async function handler(m, { sock }) {
-  const args = String(m.text || "").trim().split(/\s+/).slice(1).filter(Boolean);
+  const args = String(m.text || "").trim().split(/\s+/).filter(Boolean);
   const sub = (args[0] || "").toLowerCase();
 
   // ── tanpa subcommand → usage ──

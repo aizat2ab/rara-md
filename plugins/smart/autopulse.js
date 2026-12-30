@@ -69,6 +69,33 @@ function startJob(db, groupId, cronExpr, sock) {
   activeJobs.set(groupId, job);
 }
 
+function isValidCronExpression(cronExpr) {
+  try {
+    const job = new CronJob(cronExpr, () => {}, null, false, "Asia/Jakarta");
+    job.stop();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function restoreAutoPulse(db, sock) {
+  let restored = 0;
+  for (const [groupId, data] of Object.entries(getAllPulseData(db))) {
+    if (!data?.enabled) continue;
+    const cronExpr = data.cron || "0 8 * * 0";
+    if (!isValidCronExpression(cronExpr)) {
+      data.enabled = false;
+      savePulseData(db, groupId, data);
+      console.error(`[autopulse] jadwal grup ${groupId} tidak valid; monitor dimatikan`);
+      continue;
+    }
+    startJob(db, groupId, cronExpr, sock);
+    restored++;
+  }
+  return restored;
+}
+
 // ==================== Data Tracking ====================
 // Called from messages.upsert — but since we can't inject into connection.js,
 // we track via a lightweight in-memory + periodic save approach.
@@ -104,9 +131,23 @@ function trackMessage(db, groupId, sender, timestamp) {
   if (!data.enabled) return;
 
   const date = new Date(timestamp);
-  const hour = date.getHours().toString();
-  const day = date.toISOString().slice(0, 10);
-  const weekday = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][date.getDay()];
+  const dateParts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Jakarta",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map(({ type, value }) => [type, value]),
+  );
+  const hour = String(Number(dateParts.hour));
+  const day = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+  const weekday = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][
+    new Date(Date.UTC(Number(dateParts.year), Number(dateParts.month) - 1, Number(dateParts.day))).getUTCDay()
+  ];
 
   data.stats.totalMessages = (data.stats.totalMessages || 0) + 1;
 
@@ -347,8 +388,8 @@ function generateManualReport(db, groupId) {
 // ==================== Handler ====================
 async function handler(m, { sock, db }) {
   const prefix = m.prefix || ".";
-  const args = (m.text || "").trim().split(/\s+/);
-  const subCmd = (args[1] || "").toLowerCase();
+  const args = (m.text || "").trim().split(/\s+/).filter(Boolean);
+  const subCmd = (args[0] || "").toLowerCase();
   const groupId = m.chat;
 
   // ==================== HELP ====================
@@ -389,15 +430,16 @@ async function handler(m, { sock, db }) {
   // ==================== ON ====================
   if (subCmd === "on" || subCmd === "aktif" || subCmd === "enable") {
     const data = ensureTracker(db, groupId);
+    const cronExpr = data.cron || "0 8 * * 0";
+    if (!isValidCronExpression(cronExpr)) {
+      return m.reply(raraError("AutoPulse", "Jadwal tersimpan tidak valid. Atur ulang dengan .autopulse setcron."));
+    }
     data.enabled = true;
     savePulseData(db, groupId, data);
-
-    // Start cron job
-    const cronExpr = data.cron || "0 8 * * 0";
     if (sock) startJob(db, groupId, cronExpr, sock);
 
     await m.reply(raraWrap("AutoPulse",
-      `Monitor aktif!\n\nJadwal auto-report: ${cronExpr}\n(Setiap Minggu jam 08:00 WIB)\n\nBot akan track aktivitas grup dan kirim laporan otomatis ke saluran.`,
+      `Monitor aktif!\n\nJadwal auto-report: ${cronExpr} (WIB)\n\nBot akan track aktivitas grup dan kirim laporan otomatis ke grup serta saluran.`,
       "success"));
     return { handled: true };
   }
@@ -437,7 +479,7 @@ async function handler(m, { sock, db }) {
 
   // ==================== SETCRON ====================
   if (subCmd === "setcron" || subCmd === "setjadwal" || subCmd === "jadwal") {
-    const cronExpr = args.slice(2).join(" ").trim();
+    const cronExpr = args.slice(1).join(" ").trim();
     if (!cronExpr) {
       await m.reply(raraWrap("AutoPulse",
         `Format: ${prefix}autopulse setcron <cron>\n💡 *Contoh:* ${prefix}autopulse setcron 0 8 * * 0\n\nFormat cron: menit jam * * hari\n0=Min 1=Sen 2=Sel 3=Rab 4=Kam 5=Jum 6=Sab`,
@@ -445,10 +487,8 @@ async function handler(m, { sock, db }) {
       return { handled: true };
     }
 
-    // Validate cron format (basic)
-    const parts = cronExpr.split(/\s+/);
-    if (parts.length < 5 || parts.length > 6) {
-      await m.reply(raraError("AutoPulse", "Format cron gak valid nih! Harus 5-6 field"));
+    if (!isValidCronExpression(cronExpr)) {
+      await m.reply(raraError("AutoPulse", "Format cron gak valid. Contoh: 0 8 * * 0"));
       return { handled: true };
     }
 
@@ -553,7 +593,7 @@ async function handler(m, { sock, db }) {
     trackMessage(db, groupId, m.sender, Date.now());
 
     await m.reply(raraWrap("AutoPulse",
-      `Pesan ini di-track!\nTotal tracked: ${data.stats.totalMessages + 1}`,
+      `Pesan ini di-track!\nTotal tracked: ${data.stats.totalMessages}`,
       "success"));
     return { handled: true };
   }
@@ -570,7 +610,7 @@ async function handler(m, { sock, db }) {
 // import { trackMessage as pulseTrack } from "./plugins/smart/autopulse.js";
 // Then in messages.upsert:
 // pulseTrack(db, groupId, m.sender, Date.now());
-export { pluginConfig as config, handler, trackMessage, ensureTracker };
+export { pluginConfig as config, handler, trackMessage, ensureTracker, restoreAutoPulse };
 
 // ================================================================
 // CARA INTEGRASI KE connection.js:

@@ -69,7 +69,7 @@ async function personalRewards(war) {
 async function handler(m, { sock }) {
   const db = getDatabase();
   const st = ensureGuildWarState(db);
-  const args = (m.text || "").trim().split(/\s+/).slice(1);
+  const args = (m.text || "").trim().split(/\s+/).filter(Boolean);
   const sub = (args[0] || "").toLowerCase();
   const group = m.chat || "";
 
@@ -194,7 +194,7 @@ async function handler(m, { sock }) {
       if (!res.ok) return m.reply(res.msg);
       m.react?.("\u{1F4A5}");
       const mineSide = side === "atk" ? war.atkScore : war.defScore;
-      const foeSide = side === "atk" ? war.defScore : war.defScore;
+      const foeSide = side === "atk" ? war.defScore : war.atkScore;
       const foeName = side === "atk" ? war.def.name : war.atk.name;
       await m.reply("\u2694\uFE0F Seranganmu nyabuk " + foeName + " \u2014 " + res.dmg + " poin!\nSkor: " + mineSide + " (kamu) vs " + foeSide + " (" + foeName + ")");
       return true;

@@ -24,6 +24,7 @@ const MAX_FUTURE_MS = 30 * 86400000; // max 30 hari
 global.raraAutojoinTasks = global.raraAutojoinTasks || [];
 
 let idCounter = 0;
+let _sock = null;
 let _now = () => Date.now();
 
 function safeDb() {
@@ -177,12 +178,13 @@ export async function fireAutojoinTask(sock, task, missed = false) {
 
 /** Pasang timer tugas (dipakai plugin pas buat & restore pas boot). */
 export function armAutojoinTask(sock, task) {
+  if (sock) _sock = sock;
   if (task.timerId) clearTimeout(task.timerId);
   const delay = Math.max(0, Number(task.at) - _now());
   task.timerId = setTimeout(async () => {
     task.status = "fired";
     try {
-      await fireAutojoinTask(sock, task, false);
+      await fireAutojoinTask(_sock || sock, task, false);
     } catch {}
     persistAutojoin();
   }, delay);
@@ -238,24 +240,34 @@ export function listAutojoinTasks(owner) {
  * timernya; yang kelewat dieksekusi sekali (penanda terlewat).
  */
 export function initAutoJoinScheduler(sock) {
+  if (sock) _sock = sock;
   const db = safeDb();
   const saved = db?.setting(KEY) || [];
-  const activeIds = new Set(global.raraAutojoinTasks.map((t) => t.id));
   let rearmed = 0, missed = 0;
-  for (const t of saved) {
-    if (!t || t.status !== "pending" || activeIds.has(t.id)) continue;
-    global.raraAutojoinTasks.push(t);
-    if (Number(t.at) > _now()) {
-      armAutojoinTask(sock, t);
+  const activeIds = new Set(global.raraAutojoinTasks.map((task) => task?.id).filter(Boolean));
+  const restore = (task) => {
+    if (!task || task.status !== "pending") return;
+    if (task.timerId) clearTimeout(task.timerId);
+    if (Number(task.at) > _now()) {
+      armAutojoinTask(sock, task);
       rearmed++;
-    } else {
-      t.status = "fired";
-      missed++;
-      setTimeout(() => {
-        fireAutojoinTask(sock, t, true).catch(() => {}).finally(() => persistAutojoin());
-      }, 3000);
+      return;
     }
+    task.status = "fired";
+    missed++;
+    setTimeout(() => {
+      fireAutojoinTask(_sock || sock, task, true).catch(() => {}).finally(() => persistAutojoin());
+    }, 3000);
+  };
+
+  for (const task of global.raraAutojoinTasks) restore(task);
+  for (const task of saved) {
+    if (!task || activeIds.has(task.id)) continue;
+    activeIds.add(task.id);
+    global.raraAutojoinTasks.push(task);
+    restore(task);
   }
+  if (missed) persistAutojoin();
   if (rearmed || missed) {
     console.log(`「 ✦ AUTOJOIN ✦ 」\n\n│ 🕒 ${rearmed} tugas dipasang ulang · ${missed} terlewat dieksekusi\n`);
   }

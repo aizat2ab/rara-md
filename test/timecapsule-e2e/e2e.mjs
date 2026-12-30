@@ -112,6 +112,29 @@ assert.equal(restored.missed, 1, "overdue capsule is recognized on restore");
 await new Promise((resolve) => setTimeout(resolve, 100));
 assert.ok(sends.some((item) => item.text.includes("Opened after restart") && item.text.includes("Terlewat")), "overdue capsule opens after restart");
 
+const oldSocketSends = [];
+const newSocketSends = [];
+const pending = {
+  id: "TC-REBIND",
+  kind: "timecapsule",
+  jid: group,
+  sender,
+  message: "Opened through the reconnected socket",
+  fireAt: Date.now() + 120,
+  createdAt: Date.now(),
+  fired: false,
+};
+global.raraReminders = [pending];
+getDatabase().setting("raraReminders", [pending]);
+armReminder({ sendMessage: async (jid, content) => oldSocketSends.push({ jid, ...content }) }, pending);
+const rebound = restoreReminders({
+  sendMessage: async (jid, content) => newSocketSends.push({ jid, ...content }),
+});
+assert.equal(rebound.rearmed, 1, "active reminder is rearmed after reconnect");
+await new Promise((resolve) => setTimeout(resolve, 180));
+assert.equal(oldSocketSends.length, 0, "pre-reconnect socket is no longer used");
+assert.ok(newSocketSends.some((item) => item.text.includes("Opened through the reconnected socket")), "reminder sends through the current socket");
+
 for (const item of global.raraReminders) {
   if (item.timerId) clearTimeout(item.timerId);
 }

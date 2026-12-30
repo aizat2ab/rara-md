@@ -300,6 +300,7 @@ export async function buildBriefingCard(sender, pushName = "", cfgOverride = nul
 
 // ── SCHEDULER ──────────────────────────────────────────────────────────────
 let _timer = null;
+let _sock = null;
 
 /** jadwalkan semua user yang on dan belum kekirim hari ini */
 export async function processBriefingTick(sock, opts = {}) {
@@ -330,11 +331,16 @@ export async function processBriefingTick(sock, opts = {}) {
 }
 
 export function initBriefingScheduler(sock) {
+  if (sock) _sock = sock;
   if (_timer) return _timer; // idempotent anti dobel registrasi (skill 5.4)
   _timer = setInterval(async () => {
-    try { await processBriefingTick(sock); } catch { /* tick gagal → tick berikutnya */ }
+    try { await processBriefingTick(_sock); } catch { /* tick gagal → tick berikutnya */ }
   }, 60_000);
+  _timer.unref?.();
   return _timer;
 }
 
-export function stopBriefingScheduler() { if (_timer) { clearInterval(_timer); _timer = null; } }
+export function stopBriefingScheduler() {
+  if (_timer) { clearInterval(_timer); _timer = null; }
+  _sock = null;
+}

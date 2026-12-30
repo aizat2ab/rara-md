@@ -414,6 +414,7 @@ export async function buildSaluranHealthLines(sock) {
 // SCHEDULER (idempotent — skill 5.4)
 // ═══════════════════════════════════════════════
 let _timer = null;
+let _sock = null;
 
 /** satu tick penuh: autopost harian + snapshot follower (+ milestone notif) */
 export async function processSaluranHubTick(sock, opts = {}) {
@@ -431,13 +432,16 @@ export async function processSaluranHubTick(sock, opts = {}) {
 }
 
 export function initSaluranHubScheduler(sock) {
+  if (sock) _sock = sock;
   if (_timer) return _timer;
   _timer = setInterval(async () => {
-    try { await processSaluranHubTick(sock); } catch { /* tick gagal → tick berikutnya */ }
+    try { await processSaluranHubTick(_sock); } catch { /* tick gagal → tick berikutnya */ }
   }, 60_000);
+  _timer.unref?.();
   return _timer;
 }
 
 export function stopSaluranHubScheduler() {
   if (_timer) { clearInterval(_timer); _timer = null; }
+  _sock = null;
 }

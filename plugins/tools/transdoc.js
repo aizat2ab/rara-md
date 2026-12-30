@@ -31,7 +31,7 @@ async function handler(m, { sock, config: botConfig }) {
   try {
     const quoted = m.quoted || m;
     const isDoc = quoted.type === "documentMessage" || quoted.isDocument;
-    const args = m.text?.trim().split(/\s+/).slice(1) || [];
+    const args = m.text?.trim().split(/\s+/).filter(Boolean) || [];
     const target = normalizeLang(args[0]);
 
     if (!isDoc || !target) {

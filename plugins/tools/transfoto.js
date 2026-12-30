@@ -30,7 +30,7 @@ async function handler(m, { sock, config: botConfig }) {
   try {
     const quoted = m.quoted || m;
     const isImage = quoted.type === "imageMessage" || m.isImage || (quoted.msg?.mimetype || "").startsWith("image/");
-    const args = m.text?.trim().split(/\s+/).slice(1) || [];
+    const args = m.text?.trim().split(/\s+/).filter(Boolean) || [];
     const target = normalizeLang(args[0]);
 
     if (!isImage || !target) {
