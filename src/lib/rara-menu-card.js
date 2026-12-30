@@ -24,7 +24,8 @@
 
 import fs from "fs";
 import path from "path";
-import { generateWAMessageFromContent, prepareWAMessageMedia, proto } from "rara";
+import sharp from "sharp";
+import { generateWAMessageFromContent, proto } from "rara";
 import { buildCategoryButton, buildCategoryRows } from "./rara-category-list.js";
 import { toSC } from "./rara-menu-style.js";
 import { smallcapsText, formatGuard } from "./styler.js";
@@ -34,19 +35,16 @@ import config from "../../config.js";
 // user — teks body, footer, title/description tombol, sebelum di-smallcaps.
 import { translateUI, needsTranslation } from "./rara-i18n.js";
 import { getDatabase } from "./rara-database.js";
-// FIX 6 Okt 2026: chip branding WAJIB diisi begitu nativeFlowMessage dipasang
-// (lihat rara-flow-chip.js) — tanpa ini WA render placeholder "Unknown
-// (kode: undefined)" di atas header image usage card.
-import { buildBrandFlowChip } from "./rara-flow-chip.js";
 // REQUEST OWNER 6 Okt 2026: tiap thumbnail usage custom sendiri DI ASSET
 // sesuai KATEGORI + NAMA fitur (bukan satu placeholder polos buat semua) —
 // kategori di-resolve otomatis dari command name via getPlugin() (registry
 // pluginConfig.category), gak perlu ubah 51+ titik call-site.
 import { getPlugin } from "./rara-plugins.js";
 // thumbnail usage bisa GAMBAR atau GIF/MP4 + ganti mode (.setusagethumb)
-import { resolveThumbAsset, buildThumbHeader, getThumbMode } from "./rara-thumb-asset.js";
+import { resolveThumbAsset, readThumbBuffer, getThumbMode } from "./rara-thumb-asset.js";
 
 const _thumbnailCache = new Map();
+const _externalPreviewCache = new Map();
 
 /**
  * Baca thumbnail dari file, cache buffer-nya (raw, belum di-resize).
@@ -69,6 +67,37 @@ function getThumbnailBuffer(imagePath) {
     console.error("[rara-menu-card] Gagal baca thumbnail:", e.message);
     return null;
   }
+}
+
+async function prepareExternalPreview(buffer, cacheKey = "") {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) return null;
+  const cached = cacheKey && _externalPreviewCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const thumbnail = await sharp(buffer)
+      .resize(640, 360, { fit: "cover" })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+    const prepared = { thumbnail };
+    if (cacheKey) _externalPreviewCache.set(cacheKey, prepared);
+    return prepared;
+  } catch (e) {
+    console.error("[rara-menu-card] Gagal siapkan preview thumbnail:", e.message);
+    return null;
+  }
+}
+
+function getPreviewSourceUrl() {
+  for (const candidate of [config.saluran?.link, config.info?.website]) {
+    try {
+      const url = new URL(candidate);
+      if (["https:", "http:"].includes(url.protocol) && !url.hostname.includes("_")) {
+        return url.toString();
+      }
+    } catch {}
+  }
+  return "https://www.whatsapp.com/";
 }
 
 // ── THUMBNAIL MENU VERSI VIDEO (request owner 11 Sep 2026: "kyk gaya
@@ -427,6 +456,7 @@ async function sendMenuCard(sock, m, { text, footer, thumbnailPath, buttons = []
     const _mImageBuf = _mIsVideo
       ? (getThumbnailBuffer(_mReqPath) || null)
       : rawBuffer;
+    const _mPreview = await prepareExternalPreview(_mImageBuf, _mReqPath);
 
     // ── Multi-language: translate teks menu SEBELUM smallcaps ──
     // (fix 18 Sep 2026 — menu card gak lewat m.reply, jadi wajib hook sendiri.
@@ -499,9 +529,9 @@ async function sendMenuCard(sock, m, { text, footer, thumbnailPath, buttons = []
       title: botName,
       body: `v${botVersion || "1.0"} \u2022 ${botMode}`,
       mediaType: 1,
-      showAdAttribution: false,
+      showAdAttribution: true,
       renderLargerThumbnail: true,
-      ...(_mImageBuf ? { thumbnail: _mImageBuf } : {}),
+      ...(_mPreview || {}),
       sourceUrl,
     };
 
@@ -535,34 +565,9 @@ async function sendMenuCard(sock, m, { text, footer, thumbnailPath, buttons = []
       },
     };
 
-    // ── KODE MENU ELAINA YANG BENERAN DIPAKAI (2026-09-07, owner kirim
-    // source asli): thumbnail = MEDIA ATTACHMENT di header (upload ke server
-    // WA via prepareWAMessageMedia — image, atau GIF via video+gifPlayback),
-    // externalAdReply CUMA jadi fallback kalau upload header gagal. ContextInfo
-    // proto: pill newsletter saja — TANPA forwarding (owner larang). ──
-    let _mHeader = { title: "", hasMediaAttachment: false };
-    // OWNER 9 Okt 2026: hasMediaAttachment di-FALSE (eksperimen anti "simpan
-    // ke galeri" — identik struktur Elaina tapi flag-nya false, media tetap
-    // di-upload & nempel di header). Kalau header malah gak ke-render,
-    // balikin ke true.
-    let _mUploaded = false;
-    if (rawBuffer) {
-      try {
-        const _mMediaPrep = await prepareWAMessageMedia(
-          _mIsVideo ? { video: rawBuffer, gifPlayback: true } : { image: rawBuffer },
-          { upload: sock.waUploadToServer }
-        );
-        if (_mIsVideo && _mMediaPrep?.videoMessage) {
-          _mHeader = { hasMediaAttachment: false, videoMessage: _mMediaPrep.videoMessage };
-          _mUploaded = true;
-        } else if (_mMediaPrep?.imageMessage) {
-          _mHeader = { hasMediaAttachment: false, imageMessage: _mMediaPrep.imageMessage };
-          _mUploaded = true;
-        }
-      } catch (e) {
-        console.error("[rara-menu-card] Upload banner header gagal, fallback link-preview:", e.message);
-      }
-    }
+    // externalAdReply berisi thumbnail preview saja, bukan image/video
+    // attachment, jadi penerima bisa melihat banner tanpa menyimpan media.
+    const _mHeader = { title: "", hasMediaAttachment: false };
 
     // limited_time_offer + bottom_sheet — chip versi bot & konfigurasi popup
     // list kategori (messageParamsJson nativeFlowMessage, pola Elaina).
@@ -603,8 +608,7 @@ async function sendMenuCard(sock, m, { text, footer, thumbnailPath, buttons = []
         newsletterName: config.saluran?.name || botName,
         serverMessageId: 127,
       },
-      // banner fallback HANYA kalau media header gagal di-upload
-      ...(!_mUploaded && _mImageBuf ? { externalAdReply } : {}),
+      ...(_mPreview ? { externalAdReply } : {}),
     };
 
     // GUARD SMALLCAPS BODY + FOOTER (owner 2026-09-07: "seluruh semua
@@ -657,38 +661,47 @@ async function sendMenuCard(sock, m, { text, footer, thumbnailPath, buttons = []
   }
 }
 
-// ── sendUsageCard ── kartu usage bertumbnail HEADER IMAGE ASLI ala .menu
-// (request owner 5 Okt: thumbnail semua pesan usage seperti menu; revisi
-// 6 Okt: "gak muncul meski ada gambarnya" — externalAdReply.thumbnail bytes
-// gak ke-render di client WA, jadi jalur utama kini upload header image
-// persis sendMenuCard). Fallback m.reply V1 (bridge/newsletter/upload gagal)
-// tetap jalan dengan externalAdReply contextInfo. Konvensi ASSET per-fitur:
+// ── sendUsageCard ── usage cards use a local asset as externalAdReply preview.
+// The thumbnail is metadata only, not a media attachment. Konvensi ASSET:
 //   assets/image/usage/<name>.jpg  → thumbnail khusus fitur itu
 //   assets/image/usage/placeholder.jpg → fallback kosongan (owner ganti sendiri)
 // <name> dikirim call-site via opts.name (nama command dari raraSalah).
-// Sock gak dibutuhin; m.reply sendiri udah punya semua fallback
-// (bridge/newsletter/relay gagal → plain text) — asersi suite tetap jalan.
 export async function sendUsageCard(sock, m, text, opts = {}) {
   const _txt0 = text === null || text === undefined ? "" : String(text);
   if (!_txt0.trim()) return null;
   if (!m || typeof m.reply !== "function") return null;
 
-  // ── resolve thumbnail ASSET: kategori/nama → nama flat → placeholder
-  // kategori → placeholder global; tipe gambar ATAU gif/mp4 sesuai mode
-  // (auto|image|video, setting usageThumbMode). Kategori dari registry plugin.
+  // Resolve the local image asset for this feature; video variants use their
+  // matching image asset for the external preview.
+  const _usageDir = path.join(process.cwd(), "assets", "image", "usage");
+  const _name = String(opts.name || "").replace(/[^a-zA-Z0-9-]/g, "");
+  let _category = opts.category || "uncategorized";
   let _asset = null;
   try {
-    const _usageDir = path.join(process.cwd(), "assets", "image", "usage");
-    const _name = String(opts.name || "").replace(/[^a-zA-Z0-9-]/g, "");
     const _pl = _name ? getPlugin(_name) : null;
-    const _cat = opts.category || _pl?.config?.category || _pl?.category || "uncategorized";
+    _category = opts.category || _pl?.config?.category || _pl?.category || _category;
     _asset = resolveThumbAsset({
       dir: _usageDir,
       name: _name,
-      category: _cat,
+      category: _category,
       mode: getThumbMode("usage", getDatabase),
     });
   } catch {}
+
+  let _preview = null;
+  if (_asset && sock && !(m.chat && m.chat.endsWith("@newsletter")) && !sock._bridgePlatform) {
+    const imageAsset = _asset.isVideo
+      ? resolveThumbAsset({
+        dir: _usageDir,
+        name: _name,
+        category: _category,
+        mode: "image",
+      })
+      : _asset;
+    if (imageAsset && !imageAsset.isVideo) {
+      _preview = await prepareExternalPreview(readThumbBuffer(imageAsset.path), imageAsset.path);
+    }
+  }
 
   // ── pipeline teks IDENTIK m.reply: formatGuard → translate → smallcaps
   // (jalur header gak lewat m.reply, jadi pipenya digandain di sini)
@@ -697,62 +710,42 @@ export async function sendUsageCard(sock, m, text, opts = {}) {
   try { if (needsTranslation(m.sender)) _txt = await translateUI(_txt, m.sender); } catch {}
   try { _txt = smallcapsText(_txt); } catch {}
 
-  // ── JALUR UTAMA (fix 6 Okt 2026, owner: "thumbnail gak muncul meski ada
-  // gambarnya"): externalAdReply.thumbnail bytes TERBUKTI gak ke-render di
-  // client WA — kartu .menu bisa muncul karena pakai HEADER IMAGE ASLI
-  // (hasMediaAttachment:true + upload prepareWAMessageMedia ke server WA).
-  // Kartu usage kini pakai jalur yang sama persis: gambar nempel di header,
-  // teks usage di body — tampilan identik .menu.
+  // Thumbnail dikirim sebagai externalAdReply preview, bukan image attachment.
   if (
-    _asset &&
+    _preview &&
     sock &&
-    typeof sock.relayMessage === "function" &&
-    typeof sock.waUploadToServer === "function" &&
+    typeof sock.sendMessage === "function" &&
     !(m.chat && m.chat.endsWith("@newsletter")) &&
     !sock._bridgePlatform
   ) {
     try {
-      const _hdr = await buildThumbHeader(sock, _asset);
-      if (_hdr) {
-        const _built = generateWAMessageFromContent(m.chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: {
-                  // LEBAR PENUH ala .menu (request owner 6 Okt 2026: "biar
-                  // lebar mirip seperti menu") — deviceListMetadata bikin
-                  // kartu interactive render selebar pesan biasa.
-                  deviceListMetadata: {},
-                  deviceListMetadataVersion: 2,
-                },
-              interactiveMessage: {
-                header: _hdr,
-                body: { text: _txt },
-                contextInfo: {
-                  mentionedJid: m.sender ? [m.sender] : [],
-                  isForwarded: false,
-                },
-                nativeFlowMessage: { messageParamsJson: buildBrandFlowChip(), buttons: [] },
-              },
-            },
+      return await sock.sendMessage(m.chat, {
+        text: _txt,
+        contextInfo: {
+          mentionedJid: m.sender ? [m.sender] : [],
+          isForwarded: false,
+          externalAdReply: {
+            title: config.bot?.name || "Rara AI",
+            body: _name || "WhatsApp Multi Device",
+            mediaType: 1,
+            showAdAttribution: true,
+            renderLargerThumbnail: true,
+            ..._preview,
+            sourceUrl: getPreviewSourceUrl(),
           },
-        }, { quoted: m, userJid: sock.user && sock.user.jid });
-        await sock.relayMessage(m.chat, _built.message, { messageId: _built.key.id });
-        return { key: _built.key };
-      }
+        },
+      }, { quoted: m });
     } catch (e) {
       try {
         console.error(
-          "[sendUsageCard] upload header gagal, fallback jalur m.reply:",
+          "[sendUsageCard] externalAdReply gagal, fallback jalur m.reply:",
           (e && e.message ? e.message : String(e)).split("\n")[0]
         );
       } catch {}
     }
   }
 
-  // ── FALLBACK (revisi owner 6 Okt 2026: "fallbacknya ke polos aja tanpa
-  // thumbnail"): bridge/newsletter/upload header gagal → teks polos via
-  // m.reply. Gak ada lagi externalAdReply thumbnail bytes — jalur itu
-  // terbukti gak ke-render di client WA.
+  // Bridge/newsletter chats and missing assets fall back to plain text.
   try {
     return await m.reply(_txt0, { __noCard: true });
   } catch {
