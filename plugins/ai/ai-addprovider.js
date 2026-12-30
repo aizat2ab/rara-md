@@ -1,22 +1,17 @@
 // RARA AI - MULTI DEVICE, AIZAT, MADE IN INDONESIA
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { getDatabase } from "../../src/lib/rara-database.js";
-import { raraError, raraEmpty, raraGuide, raraNoInput, raraWrap, raraCaption, tipText } from "../../src/lib/rara-menu-style.js";
-import { DEFAULT_PROVIDERS } from "../../src/lib/rara-ai-service.js";
+import { raraError, raraGuide, raraWrap, raraCaption, tipText } from "../../src/lib/rara-menu-style.js";
+import {
+  DEFAULT_PROVIDERS, listCustomProviders, removeCustomProvider, saveCustomProvider,
+} from "../../src/lib/rara-ai-service.js";
 
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const pluginConfig = {
   name: "ai-addprovider",
   alias: ["ai-addprovider"],
   category: "ai",
   description: "Tambah provider AI custom lewat chat",
-  usage: ".ai-addprovider <nama> <endpoint> <model> <apiKey?>",
-  example: ".ai-addprovider myai https://example.com/chat gpt-4o-mini sk-xxx",
+  usage: ".ai-addprovider <nama> <endpoint> <model> [apiKey]",
+  example: ".ai-addprovider myai https://api.example.com/v1/chat/completions gpt-4o-mini sk-xxx",
   isOwner: true,
   isPremium: false,
   isGroup: true,
@@ -25,23 +20,6 @@ const pluginConfig = {
   energi: 0,
   isEnabled: true,
 };
-
-function getCustomProviders() {
-  try {
-    const db = getDatabase();
-    const data = db.get("aiCustomProviders");
-    return data && typeof data === "object" ? data : {};
-  } catch {
-    return {};
-  }
-}
-
-function setCustomProviders(providers) {
-  try {
-    const db = getDatabase();
-    db.set("aiCustomProviders", providers);
-  } catch (e) { console.error('[ai-addprovider.js]:', e.message); }
-}
 
 async function handler(m, { sock, config: botConfig }) {
     const prefix = botConfig.command?.prefix || ".";
@@ -52,17 +30,16 @@ async function handler(m, { sock, config: botConfig }) {
     const action = (parts[1] || "").toLowerCase();
 
     if (!action || action === "list" || action === "daftar") {
-      const custom = getCustomProviders();
+      const custom = listCustomProviders();
       const builtinLines = Object.entries(DEFAULT_PROVIDERS).map(([key, provider]) => {
         const models = (provider.models || []).slice(0, 3).join(", ");
         return `${provider.name} (${key})\n  Model: ${models}\n  Default: ${provider.defaultModel}`;
       });
 
       const customLines = Object.keys(custom).length
-        ? Object.entries(custom).map(([key, provider]) => {
-            const models = Array.isArray(provider.models) ? provider.models.slice(0, 3).join(", ") : provider.model || "-";
-            return `${provider.name || key} (${key})\n  Model: ${models}\n  Default: ${provider.defaultModel || provider.model || "-"}`;
-          })
+        ? custom.map((provider) =>
+            `${provider.name} (${provider.key})\n  Model: ${provider.model || "-"}\n  API key: ${provider.hasApiKey ? "tersimpan" : "kosong"}`
+          )
         : ["(belum ada provider custom)"];
 
       const text = raraWrap("AI Providers",
@@ -71,12 +48,17 @@ async function handler(m, { sock, config: botConfig }) {
         "\n\n📋 PAKAI:\n" +
         `*${prefix}ai-addprovider list* — lihat semua provider\n` +
         `*${prefix}ai-addprovider <nama> <endpoint> <model> [apiKey]* — tambah provider\n` +
-        `Contoh: *${prefix}ai-addprovider myai https://example.com/chat gpt-4o-mini sk-xxx*\n` +
+        `Contoh: *${prefix}ai-addprovider myai https://api.example.com/v1/chat/completions gpt-4o-mini sk-xxx*\n` +
         `Untuk hapus: *${prefix}ai-addprovider delete <nama>*`
       );
 
       await m.react("🐣");
       await m.reply(text);
+      return { handled: true };
+    }
+
+    if (apiKey && m.isGroup) {
+      await m.reply(raraError("AIAddProvider", "Untuk melindungi API key, tambahkan provider ber-API key hanya lewat chat pribadi dengan bot."));
       return { handled: true };
     }
 
@@ -93,8 +75,7 @@ async function handler(m, { sock, config: botConfig }) {
         return { handled: true };
       }
 
-      const custom = getCustomProviders();
-      if (!custom[key]) {
+      if (!listCustomProviders().some((provider) => provider.key === key)) {
         const text =
           raraWrap("Tidak Ditemukan", [`Provider *${key}* tidak ditemukan.`,
             `Ketik *${prefix}ai-addprovider list* untuk lihat daftar.`].join("\n")) +
@@ -105,8 +86,7 @@ async function handler(m, { sock, config: botConfig }) {
         return { handled: true };
       }
 
-      delete custom[key];
-      setCustomProviders(custom);
+      removeCustomProvider(key);
 
       const text =
         raraWrap("AI Providers", [`Provider *${key}* sudah dihapus.`].join("\n")) +
@@ -130,8 +110,8 @@ async function handler(m, { sock, config: botConfig }) {
   emoji: "🤖",
   name: "ai-addprovider",
   description: "Tambah provider AI custom lewat chat",
-  usage: `${prefix}ai-addprovider <nama> <endpoint> <model> <apiKey?>`,
-  example: `${prefix}ai-addprovider myai https://example.com/chat gpt-4o-mini sk-xxx`,
+  usage: `${prefix}ai-addprovider <nama> <endpoint> <model> [apiKey]`,
+  example: `${prefix}ai-addprovider myai https://api.example.com/v1/chat/completions gpt-4o-mini sk-xxx`,
 }) +
         "\n" +
         tipText(`Ketik ${prefix}menu untuk kembali`);
@@ -140,24 +120,13 @@ async function handler(m, { sock, config: botConfig }) {
       return { handled: true };
     }
 
-    const custom = getCustomProviders();
-    custom[name.toLowerCase()] = {
-      name: name,
-      endpoint,
-      model,
-      apiKey,
-      defaultModel: model,
-      models: [model],
-      supportsVision: false,
-      supportsSystem: true,
-    };
-    setCustomProviders(custom);
+    const saved = saveCustomProvider({ name, endpoint, model, apiKey });
 
     const text =
-      raraWrap("AI Providers", [`Nama: *${name}*`,
-        `Endpoint: *${endpoint}*`,
-        `Model: *${model}*`,
-        `API Key: *${apiKey ? "Tersimpan" : "Kosong"}*`].join("\n")) +
+      raraWrap("AI Providers", [`Nama: *${saved.name}*`,
+        `Endpoint: *${saved.endpoint}*`,
+        `Model: *${saved.model}*`,
+        `API Key: *${saved.hasApiKey ? "Tersimpan" : "Kosong"}*`].join("\n")) +
       "\n" +
       tipText(`Ketik ${prefix}multi-ai ${name} <pesan> untuk mencoba`) +
       "\n" +
@@ -168,8 +137,7 @@ async function handler(m, { sock, config: botConfig }) {
     await m.reply(text);
   } catch (error) {
     const prefix = botConfig.command?.prefix || ".";
-    const text =
-      raraError("AIAddProvider", "Gagal nih, coba lagi ya");
+    const text = raraError("AIAddProvider", error?.message || "Gagal nih, coba lagi ya");
 
     await m.reply(text);
   }

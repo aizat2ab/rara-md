@@ -16,7 +16,10 @@ import { runAgent, generatePlugin } from "../../src/lib/rara-agent.js";
 import { memoryBlock, extractMemories } from "../../src/lib/rara-memory.js";
 import { skillsBlock } from "../../src/lib/rara-askills.js";
 import { smallcapsText } from "../../src/lib/styler.js";
-import { callImageGenChain } from "../../src/lib/rara-ai-service.js";
+import {
+  callAgentProvider, callImageGenChain, getAgentProviderKey,
+} from "../../src/lib/rara-ai-service.js";
+import { handleAgentSetupCommand } from "../../src/lib/rara-agent-setup.js";
 import { aiChainChat } from "../../src/lib/rara-ai-fallback.js";
 import { brainChat } from "../../src/lib/rara-agent-brain.js";
 import { visionScan } from "../../src/lib/rara-vision-chain.js";
@@ -43,8 +46,8 @@ const pluginConfig = {
   alias: ["aisuperagent", "aiagent"],
   category: "ai agent",
   description: "AI Agent serba bisa — browsing web, otomasi grup, scan/generate gambar, jalanin fitur, buat fitur baru, bikin kode, unduh file, bikin file, baca halaman, skill (kbbi/gempa/hoki/lirik/dll), tool MCP, persona, inget percakapan, ngobrol pakai vn",
-  usage: ".aiagent <tugas> | .aisuperagent <tugas>",
-  example: ".aiagent cek arti kata makan pakai skill kbbi, terus tanya deepwiki apa itu react",
+  usage: ".aiagent <tugas>\n.aiagent llm list|add|use|test|remove\n.aiagent skill list|add|remove",
+  example: ".aiagent cek arti kata makan pakai skill kbbi\n.aiagent llm add ollama http://127.0.0.1:11434/v1/chat/completions llama3.1\n.aiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan",
   isOwner: false, isPremium: false, isGroup: false, isPrivate: false,
   cooldown: 20, energi: 3, isEnabled: true,
 };
@@ -789,6 +792,12 @@ export async function buildToolbox() {
 
 async function handler(m, { sock, db, deps } = {}) {
   const task = (m.args || []).join(" ").trim();
+  try {
+    const setupReply = await handleAgentSetupCommand(m, task);
+    if (setupReply !== null) return m.reply(raraWrap("agent setup", setupReply));
+  } catch (e) {
+    return m.reply(raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error"));
+  }
 
   // 🔹 MODE SUARA (upgrade owner 18 Sep: ".aisuperagent pakai suara") —
   // subcommand exact-match, pertanyaan biasa yang mengandung kata "suara"
@@ -811,6 +820,7 @@ async function handler(m, { sock, db, deps } = {}) {
        `${smallcapsText("bantuin tugas")}: ${m.prefix}agent bantuin tugas matematika ini — ...`,
        `${smallcapsText("unduh file/apk/zip")}: ${m.prefix}agent download file ini https://situs.com/app.apk`,
        `${smallcapsText("buat fitur baru")}: ${m.prefix}agent buat fitur namanya kalkulator yang bisa tambah/kali (khusus owner)`,
+       `${smallcapsText("setup owner")}: ${m.prefix}agent llm add ollama http://127.0.0.1:11434/v1/chat/completions llama3.1 | ${m.prefix}agent skill add slug :: deskripsi :: instruksi`,
        `${smallcapsText("butuh 1-3 menit, sabar ya")}`],
     ));
   }
@@ -909,6 +919,7 @@ async function handler(m, { sock, db, deps } = {}) {
     const executors = buildExecutors(m, sock, db, mediaBuffer, deps || {}, setStatus);
 
     const toolbox = await buildToolbox();
+    const agentProvider = getAgentProviderKey();
     const res = await runAgent(task, {
       act: (a, ctx) => execAction(a, ctx, m, sock),
       execTools: executors,
@@ -919,6 +930,9 @@ async function handler(m, { sock, db, deps } = {}) {
       // "harusnya nyambung ke dua ai agent raraagent dan aisuperagent")
       memBlock: memoryBlock(db, m.sender, task),
       skillBlock: skillsBlock(task),
+      ...(agentProvider ? {
+        ai: (prompt, opts = {}) => callAgentProvider(agentProvider, prompt, { ...opts, senderJid: m.sender }),
+      } : {}),
       context: {
         isGroup: m.isGroup !== false,
         isAdmin: !!m.isAdmin,

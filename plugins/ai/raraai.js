@@ -8,7 +8,11 @@
 // ============================================================
 
 import { TOOLS, localParse, think, resolveUserByName, sanitizeAiReply, needsWebSearch, buildSearchQuery, quickWebSearch, splitChatChunks, getAgentTools, getAllSkills, TOOL_TOPIC, TOOL_NATURAL_DOING } from "../../src/lib/aiagent.js";
-import { callAI, callIkyy, callGeminiVision } from "../../src/lib/rara-ai-service.js";
+import {
+  callAI, callIkyy, callGeminiVision, getAgentProviderKey,
+} from "../../src/lib/rara-ai-service.js";
+import { handleAgentSetupCommand } from "../../src/lib/rara-agent-setup.js";
+import { skillsBlock } from "../../src/lib/rara-askills.js";
 import { visionScan } from "../../src/lib/rara-vision-chain.js";
 import { raraWrap, bracketBox, raraGuide } from "../../src/lib/rara-menu-style.js";
 import { smallcapsText } from "../../src/lib/styler.js";
@@ -191,8 +195,8 @@ const pluginConfig = {
   alias: ["raraagent", "raraaiagent", "novaagent"],
   category: "ai",
   description: "Rara Agent — ngatur grup, ngobrol multi-turn nyambung, scan gambar, & jalanin command bot via bahasa natural",
-  usage: ".raraaiagent <perintah/pertanyaan> | .raraagent <perintah/pertanyaan>\n.raraagent (reply/kirim gambar) — scan gambar: selesaikan tugas, baca foto, dll\n.raraagent reset — hapus sesi chat\n.raraagent pakai suara — jawaban dibacakan jadi VN\n.raraagent suara <gadis/ardi/dll> — pilih suara\n.raraagent suara off — matikan mode suara",
-  example: ".raraaiagent tutup grup\n.raraagent apa itu nodejs\n.raraagent carikan musik faded\n.raraagent kick @user\n.raraagent (reply foto soal) selesaikan soal ini",
+  usage: ".raraaiagent <perintah/pertanyaan>\n.raraaiagent llm list|add|use|test|remove\n.raraaiagent skill list|add|remove\n.raraagent reset|pakai suara|suara <nama>",
+  example: ".raraaiagent llm add ollama http://127.0.0.1:11434/v1/chat/completions llama3.1\n.raraaiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan\n.raraaiagent apa itu nodejs",
   isOwner: false,
   isPremium: false,
   isGroup: false,
@@ -206,6 +210,12 @@ const pluginConfig = {
 async function handler(m, { sock, conn, config, db }) {
   const text = m.args.join(" ").trim() ||
     m.text?.replace(/^\.raraagent\s+/i, "").trim();
+  try {
+    const setupReply = await handleAgentSetupCommand(m, text);
+    if (setupReply !== null) return m.reply(raraWrap("agent setup", setupReply));
+  } catch (e) {
+    return m.reply(raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error"));
+  }
 
   // ada gambar (langsung/reply) → teks boleh kosong, langsung scan (jangan print help)
   const hasImageForVision = m.isImage || m.quoted?.isImage;
@@ -521,6 +531,7 @@ async function handler(m, { sock, conn, config, db }) {
         history: histSnapshot.slice(-12),
         // 🔹 MEMORY: fakta durabel user ditempel ke system prompt otak AI
         memory: memoryFactsInline(db, m.sender, textForAi),
+        skillBlock: skillsBlock(textForAi),
         // 🔹 WEB SEARCH: hasil browsing ringan (kalau query butuh info terkini)
         webSearch: webSearchCtx,
         // 🔹 FIX 17 Sep 2026: request yang udah ke-trigger quickWebSearch
@@ -533,6 +544,10 @@ async function handler(m, { sock, conn, config, db }) {
         forceNoTools: !!webSearchCtx || searchIntent,
       });
     } catch (e) {
+      if (getAgentProviderKey()) {
+        await m.react("❌");
+        return editFinal(raraWrap("raraagent", `Backend LLM pilihan gagal: ${e?.message || "koneksi/provider error"}`, "error"));
+      }
       // 🔹 CHAT FALLBACK: coba callIkyy/callAI sebelum menyerah
       try {
         const prefix = config?.command?.prefix || ".";

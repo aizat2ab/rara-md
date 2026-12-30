@@ -1082,6 +1082,12 @@ export async function askAI(system, user, history = []) {
   const histAsText = histTrimmed.length
     ? histTrimmed.map(h => `${h.role === 'user' ? 'User' : 'Asisten'}: ${h.content}`).join('\n') + '\n'
     : ''
+  const { callAgentProvider, getAgentProviderKey } = await import('./rara-ai-service.js')
+  const selectedProvider = getAgentProviderKey()
+  if (selectedProvider) {
+    const prompt = `${histAsText ? histAsText + '\n' : ''}${user}`
+    return String(await callAgentProvider(selectedProvider, prompt, { systemPrompt: system })).trim()
+  }
   // OTAK UTAMA raraagent: 9ROUTER LOKAL (127.0.0.1 — bukan 9RouterV2/tio_*).
   // Owner 3 Okt: "ganti dari qwen di endpoint min1ai, migrasi ke 9router lokal".
   // Gagal/mati → lanjut rantai konfigurasi di bawah (Min1AI dst.) sebagai cadangan.
@@ -1489,6 +1495,10 @@ ${ctx.webSearch}
 WAJIB: user minta MENCARI/menemukan sesuatu dari internet dan hasil pencarian nyata ada di atas — jawab dari hasil pencarian itu. Set "tool" ke null dan "execCommand" ke null, JANGAN pakai createfile/genimage (itu buat MEMBUAT barang baru, user minta MENCARI yang sudah ada). Sebutin sumber yang relevan secara natural.`
     : ''
 
+  const skillSection = ctx.skillBlock
+    ? `\n\n== SKILL SPESIALIS TERPASANG ==\n${ctx.skillBlock}`
+    : ''
+
   // 🔹 UPGRADE 30 Sep (owner: "biar ai agent gak kaku — pakai kecerdasan dia
   // dulu, klo ga tau nyari browsing") — aturan kecerdasan-dulu + anti-nyerah:
   // pertanyaan yang diketahui & stabil dijawab dari nalar sendiri; info baru
@@ -1502,7 +1512,7 @@ WAJIB: user minta MENCARI/menemukan sesuatu dari internet dan hasil pencarian ny
 - Kalau TIDAK ada blok hasil pencarian (pencarian gagal / gak nemu) → JANGAN bilang "saya tidak tahu / saya tidak bisa mencari" mentah-mentah. WAJIB jawab sebaik mungkin dari pengetahuan internalmu, lalu tambahkan SATU catatan singkat di akhir bahwa infonya mungkin tidak paling terkini.
 - Jangan ngarang data spesifik (angka/harga/nama rilisan baru) yang kamu gak yakin — jawab kerangkanya dari pengetahuanmu + tandai bagian yang perlu diverifikasi.`
 
-  return sys + intelligenceSection + memorySection + webSearchSection
+  return sys + intelligenceSection + memorySection + webSearchSection + skillSection
 }
 
 // 🔹 AI AGENT: think() — nerjemahin bahasa manusia jadi perintah tool (JSON)

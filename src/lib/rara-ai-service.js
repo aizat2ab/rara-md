@@ -13,6 +13,10 @@ import { getDatabase } from "./rara-database.js";
 import { getProviderApiKey } from "./apikey/ai-chain.js";
 import { getTioEndpoint } from "./config/env-loader.js";
 
+let _providerDbForTest = null;
+export function _setProviderDbForTest(db) { _providerDbForTest = db || null; }
+const providerDb = () => _providerDbForTest || getDatabase();
+
 const DEFAULT_PROVIDERS = {
   openai: {
     name: "OpenAI",
@@ -592,11 +596,99 @@ const DEFAULT_PROVIDERS = {
 
 function getCustomProviders() {
   try {
-    const db = getDatabase();
-    const data = db.get("aiCustomProviders");
-    if (data && typeof data === "object") return data;
+    const db = providerDb();
+    const data = db.setting("aiCustomProviders");
+    if (data && typeof data === "object" && !Array.isArray(data)) return data;
   } catch {}
   return {};
+}
+
+function validCustomProviderName(value) {
+  return /^[a-z][a-z0-9_-]{1,39}$/.test(String(value || "").toLowerCase());
+}
+
+function isPrivateHost(hostname) {
+  const host = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host === "host.docker.internal" || host.endsWith(".local") || host.endsWith(".internal")) return true;
+  if (host === "::1" || (host.includes(":") && /^(fc|fd|fe80:)/.test(host))) return true;
+  const octets = host.split(".").map(Number);
+  if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+  return octets[0] === 10
+    || octets[0] === 127
+    || (octets[0] === 192 && octets[1] === 168)
+    || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+    || (octets[0] === 169 && octets[1] === 254);
+}
+
+export function saveCustomProvider({ name, endpoint, model, apiKey = "" } = {}) {
+  const key = String(name || "").trim().toLowerCase();
+  const endpointText = String(endpoint || "").trim();
+  const modelName = String(model || "").trim();
+  const secret = String(apiKey || "").trim();
+  if (!validCustomProviderName(key)) throw new Error("nama provider harus 2-40 karakter: huruf kecil, angka, _ atau -");
+  if (DEFAULT_PROVIDERS[key]) throw new Error("nama itu sudah dipakai provider bawaan");
+  if (!modelName || modelName.length > 120) throw new Error("nama model wajib diisi (maksimal 120 karakter)");
+  if (secret.length > 500) throw new Error("API key terlalu panjang (maksimal 500 karakter)");
+  if (!endpointText || endpointText.length > 1000) throw new Error("endpoint wajib diisi (maksimal 1000 karakter)");
+  let url;
+  try { url = new URL(endpointText); } catch { throw new Error("endpoint harus URL http/https yang valid"); }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("endpoint harus URL http/https tanpa user/password, query, atau fragment");
+  }
+  if (url.protocol === "http:" && !isPrivateHost(url.hostname)) {
+    throw new Error("endpoint HTTP hanya boleh localhost atau jaringan private; endpoint publik wajib HTTPS");
+  }
+
+  const custom = getCustomProviders();
+  custom[key] = {
+    name: key,
+    endpoint: url.toString().replace(/\/$/, ""),
+    model: modelName,
+    defaultModel: modelName,
+    models: [modelName],
+    apiKey: secret,
+    compatible: "openai",
+    supportsVision: false,
+    supportsSystem: true,
+  };
+  providerDb().setting("aiCustomProviders", custom);
+  return { key, name: key, endpoint: custom[key].endpoint, model: modelName, hasApiKey: !!secret };
+}
+
+export function removeCustomProvider(name) {
+  const key = String(name || "").trim().toLowerCase();
+  const custom = getCustomProviders();
+  if (!custom[key]) return false;
+  delete custom[key];
+  providerDb().setting("aiCustomProviders", custom);
+  if (getAgentProviderKey() === key) setAgentProviderKey("");
+  return true;
+}
+
+export function listCustomProviders() {
+  return Object.entries(getCustomProviders()).map(([key, provider]) => ({
+    key,
+    name: String(provider?.name || key),
+    endpoint: String(provider?.endpoint || provider?.chatEndpoint || ""),
+    model: String(provider?.defaultModel || provider?.model || ""),
+    hasApiKey: !!provider?.apiKey,
+  }));
+}
+
+export function getAgentProviderKey() {
+  try {
+    const key = String(providerDb().setting("aiAgentProvider") || "").trim().toLowerCase();
+    return key || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAgentProviderKey(name) {
+  const key = String(name || "").trim().toLowerCase();
+  if (key && !getAllProviders()[key]) throw new Error(`provider "${key}" tidak terdaftar`);
+  providerDb().setting("aiAgentProvider", key);
+  return key;
 }
 
 function resolveProviderKey(providerKey) {
@@ -608,7 +700,22 @@ function resolveProviderKey(providerKey) {
 function resolveProvider(providerKey, providerConfig) {
   const base = resolveProviderKey(providerKey);
   if (!base) return null;
-  return { ...base, ...(providerConfig || {}) };
+  const provider = { ...base, ...(providerConfig || {}) };
+  if (!provider.chatEndpoint && provider.endpoint) provider.chatEndpoint = provider.endpoint;
+  if (provider.compatible === "openai" || (!provider.buildBody && !provider.method && provider.endpoint)) {
+    provider.authHeader = (key) => key ? { Authorization: `Bearer ${key}` } : {};
+    provider.buildBody = ({ model, messages }) => ({
+      model,
+      messages,
+      temperature: 0.7,
+      max_tokens: 1024,
+    });
+    provider.parseResponse = (data) => {
+      const content = data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text ?? data?.response ?? "";
+      return Array.isArray(content) ? content.map((part) => part?.text || "").join("") : String(content || "");
+    };
+  }
+  return provider;
 }
 
 function normalizeMessages(messages, systemPrompt) {
@@ -931,6 +1038,8 @@ export function _resetIkyyBreakerForTest() { __ikyyHealth.skipUntil = 0; }
 
 function resolveApiKeyForProvider(rawProviderKey, aiConfig = {}) {
   const providerKey = KEY_ALIAS[rawProviderKey] || rawProviderKey;
+  const customProvider = getCustomProviders()[providerKey];
+  if (customProvider) return String(customProvider.apiKey || "");
   // 9Router lokal memakai key dashboard lewat ROUTER_API_KEY. Prioritaskan
   // env ini agar key cloud di apikeys.json tidak mengambil alih endpoint lokal.
   if (String(providerKey).startsWith("tio_") && process.env.ROUTER_API_KEY?.trim()) {
@@ -973,7 +1082,43 @@ function resolveApiKeyForProvider(rawProviderKey, aiConfig = {}) {
 }
 
 function getAllProviders() {
-  return { ...DEFAULT_PROVIDERS, ...getCustomProviders() };
+  const custom = Object.fromEntries(Object.entries(getCustomProviders()).map(([key, provider]) => {
+    const { apiKey, ...safeProvider } = provider || {};
+    return [key, {
+      ...safeProvider,
+      chatEndpoint: safeProvider.chatEndpoint || safeProvider.endpoint,
+      hasApiKey: !!apiKey,
+    }];
+  }));
+  return { ...DEFAULT_PROVIDERS, ...custom };
+}
+
+export async function callAgentProvider(providerKey, prompt, opts = {}) {
+  const key = String(providerKey || "").trim().toLowerCase();
+  const provider = resolveProvider(key, {});
+  if (!provider) throw new Error(`provider "${key}" tidak terdaftar`);
+  const endpoint = typeof provider.chatEndpoint === "function"
+    ? provider.chatEndpoint(provider.defaultModel)
+    : provider.chatEndpoint;
+  if (!endpoint) throw new Error(`provider "${key}" belum punya endpoint chat`);
+  const apiKey = resolveApiKeyForProvider(key);
+  try {
+    return await callAI({
+      providerKey: key,
+      model: provider.defaultModel || provider.model,
+      apiEndpoint: endpoint,
+      apiKey,
+      messages: [{ role: "user", content: String(prompt || "") }],
+      systemPrompt: String(opts.systemPrompt || ""),
+      temperature: opts.temperature ?? 0.4,
+      maxTokens: opts.maxTokens ?? 4096,
+      senderJid: opts.senderJid || "",
+      disableFallback: true,
+    });
+  } catch (e) {
+    const message = String(e?.message || "request gagal");
+    throw new Error(apiKey ? message.split(apiKey).join("[REDACTED]") : message);
+  }
 }
 
 /**
@@ -1007,7 +1152,7 @@ async function callAIRaw(firstArg, secondArg) {
   // Support 2 call formats:
   // 1. callAI({ providerKey, messages, systemPrompt, ... }) — object format
   // 2. callAI(promptString, { systemPrompt, ... }) — string format (future plugins)
-  let providerKey, model, messages, systemPrompt, apiKey, apiEndpoint, temperature, maxTokens, senderJid;
+  let providerKey, model, messages, systemPrompt, apiKey, apiEndpoint, temperature, maxTokens, senderJid, disableFallback;
 
   if (typeof firstArg === "string") {
     // String format: callAI(prompt, { options })
@@ -1021,6 +1166,7 @@ async function callAIRaw(firstArg, secondArg) {
     temperature = opts.temperature ?? 0.7;
     maxTokens = opts.maxTokens ?? 1024;
     senderJid = opts.senderJid || "";
+    disableFallback = !!opts.disableFallback;
   } else {
     // Object format: callAI({ providerKey, messages, ... })
     providerKey = firstArg.providerKey || "openai";
@@ -1032,6 +1178,7 @@ async function callAIRaw(firstArg, secondArg) {
     temperature = firstArg.temperature ?? 0.7;
     maxTokens = firstArg.maxTokens ?? 1024;
     senderJid = firstArg.senderJid || "";
+    disableFallback = !!firstArg.disableFallback;
   }
 
   // Only override chatEndpoint if apiEndpoint is provided; keep provider's authHeader and buildBody
@@ -1226,6 +1373,7 @@ async function callAIRaw(firstArg, secondArg) {
   try {
     return await requestOnce(activeProvider, activeProviderKey);
   } catch (mainErr) {
+    if (disableFallback || getCustomProviders()[providerKey]) throw mainErr;
     // udah di Ikyy? jangan fallback ke dirinya sendiri
     if (activeProviderKey === "ikyy_gemini" || hasImage) throw mainErr; // ada gambar → jangan fallback ke provider teks (gambar bakal hilang diam2)
     // Breaker Ikyy aktif → jangan bakar 25 dtk di upstream yang lagi degraded.

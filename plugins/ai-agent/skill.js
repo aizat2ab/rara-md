@@ -100,7 +100,7 @@ async function handler(m, { sock }) {
 
   // ── .skill count ──
   if (sub === "count" || sub === "total") {
-    return m.reply(`「 ✦ AGENT SKILLS ✦ 」\n\n⚡ Total skill terpasang: ${skillCount()}\n📡 Sumber: wshobson/agents (anthropic agent skills spec)\n🤖 Auto-inject: .raraagent · .aisuperagent · .agentloop · .autotask`);
+    return m.reply(`「 ✦ AGENT SKILLS ✦ 」\n\n⚡ Total skill terpasang: ${skillCount()}\n📡 Sumber: wshobson/agents, kurasi skills.sh, dan custom skill owner\n🤖 Auto-inject: .raraagent · .aisuperagent · .agentloop · .autotask`);
   }
 
   // ── .skill <nama> ──
