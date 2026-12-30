@@ -7,6 +7,8 @@ import { raraWrap } from "./rara-menu-style.js";
 import { formatDuration } from "./rara-afk.js";
 
 const KEY = "raraReminders";
+const MAX_TIMEOUT_MS = 2_147_000_000;
+const RETRY_DELAY_MS = 60_000;
 if (!global.raraReminders) global.raraReminders = [];
 
 function safeDb() {
@@ -30,6 +32,23 @@ export async function fireReminder(sock, reminder, missed = false) {
   const num = String(sender || "").split("@")[0];
   const timeSpent = formatDuration(Date.now() - (createdAt || Date.now()));
   const isSched = reminder.kind === "pesanjadwal";
+  const isCapsule = reminder.kind === "timecapsule";
+  if (isCapsule) {
+    const text = raraWrap(
+      missed ? "Kapsul Waktu Terlewat" : "Kapsul Waktu Terbuka",
+      [
+        `🔮 Kapsul ${reminder.id} dari ${reminder.senderName || num}`,
+        "",
+        message,
+        "",
+        missed
+          ? "Waktu bukanya terlewat; kapsul dibuka sekarang."
+          : "Pesan ini tiba dari masa lalu.",
+      ],
+    );
+    await sock.sendMessage(jid, { text });
+    return;
+  }
   const lines = [
     `@${num}`,
     ``,
@@ -71,14 +90,39 @@ export function listActiveReminders(sender) {
 
 /** Pasang timer reminder (dipakai plugin pas buat baru & restore pas startup) */
 export function armReminder(sock, reminder) {
-  const delay = Math.max(0, Number(reminder.fireAt) - Date.now());
-  reminder.timerId = setTimeout(async () => {
-    try {
-      reminder.fired = true;
-      await fireReminder(sock, reminder);
-    } catch {}
-    persistReminders();
-  }, delay);
+  if (reminder.timerId) clearTimeout(reminder.timerId);
+
+  const schedule = () => {
+    const remaining = Number(reminder.fireAt) - Date.now();
+    if (remaining > MAX_TIMEOUT_MS) {
+      reminder.timerId = setTimeout(schedule, MAX_TIMEOUT_MS);
+      return;
+    }
+
+    reminder.timerId = setTimeout(async () => {
+      if (Number(reminder.fireAt) > Date.now()) {
+        schedule();
+        return;
+      }
+
+      const missed = reminder.missed === true;
+      try {
+        await fireReminder(sock, reminder, missed);
+        reminder.fired = true;
+        delete reminder.missed;
+        persistReminders();
+      } catch (e) {
+        console.error("[reminder-engine] delivery gagal; retry 60s:", e?.message || e);
+        reminder.missed = true;
+        reminder.fireAt = Date.now() + RETRY_DELAY_MS;
+        persistReminders();
+        schedule();
+      }
+    }, Math.max(0, remaining));
+  };
+
+  schedule();
+  return reminder.timerId;
 }
 
 /**
@@ -101,10 +145,8 @@ export function restoreReminders(sock) {
         rearmed++;
       } else {
         global.raraReminders.push(r);
-        fireReminder(sock, r, true).catch(() => {}).finally(() => {
-          r.fired = true;
-          persistReminders();
-        });
+        r.missed = true;
+        armReminder(sock, r);
         missed++;
       }
     }
