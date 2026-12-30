@@ -84,6 +84,36 @@ export function telegramToRaw(tgMsg) {
   const isChannelChat = chat.type === "channel";
   const remoteJid = isChannelChat ? `tg_c${chatIdStr}@newsletter` : (isGroupChat ? `tg_g${chatIdStr}@g.us` : `tg_${senderId}`);
   const participant = isGroupChat ? `tg_${senderId}` : remoteJid;
+  const photo = Array.isArray(tgMsg?.photo) ? tgMsg.photo.at(-1) : null;
+  const media = photo
+    ? { type: "imageMessage", fileId: photo.file_id, fileLength: photo.file_size }
+    : tgMsg?.video
+      ? { type: "videoMessage", fileId: tgMsg.video.file_id, fileLength: tgMsg.video.file_size, fileName: tgMsg.video.file_name, mimetype: tgMsg.video.mime_type || "video/mp4" }
+      : tgMsg?.animation
+        ? { type: "videoMessage", fileId: tgMsg.animation.file_id, fileLength: tgMsg.animation.file_size, fileName: tgMsg.animation.file_name, mimetype: tgMsg.animation.mime_type || "video/mp4", isAnimated: true }
+        : tgMsg?.video_note
+          ? { type: "videoMessage", fileId: tgMsg.video_note.file_id, fileLength: tgMsg.video_note.file_size, mimetype: "video/mp4", isAnimated: true }
+          : tgMsg?.document
+            ? { type: "documentMessage", fileId: tgMsg.document.file_id, fileLength: tgMsg.document.file_size, fileName: tgMsg.document.file_name, mimetype: tgMsg.document.mime_type || "application/octet-stream" }
+            : tgMsg?.audio
+              ? { type: "audioMessage", fileId: tgMsg.audio.file_id, fileLength: tgMsg.audio.file_size, fileName: tgMsg.audio.file_name, mimetype: tgMsg.audio.mime_type || "audio/mpeg" }
+              : tgMsg?.voice
+                ? { type: "audioMessage", fileId: tgMsg.voice.file_id, fileLength: tgMsg.voice.file_size, mimetype: tgMsg.voice.mime_type || "audio/ogg; codecs=opus", ptt: true }
+                : tgMsg?.sticker
+                  ? { type: "stickerMessage", fileId: tgMsg.sticker.file_id, fileLength: tgMsg.sticker.file_size, mimetype: "image/webp", isAnimated: tgMsg.sticker.is_animated || tgMsg.sticker.is_video }
+                  : null;
+  const mediaMessage = media
+    ? {
+      [media.type]: {
+        caption: text,
+        fileLength: media.fileLength,
+        fileName: media.fileName,
+        mimetype: media.mimetype,
+        ptt: media.ptt,
+        isAnimated: media.isAnimated,
+      },
+    }
+    : { conversation: text };
   return {
     key: {
       remoteJid,
@@ -91,16 +121,10 @@ export function telegramToRaw(tgMsg) {
       id: `tg_${tgMsg?.message_id ?? Date.now()}`,
       participant,
     },
-    message: {
-      conversation: text,
-      // Tanda media hadir (fase 1: input media ditolak jujur oleh handler bridge)
-      ...(tgMsg?.photo || tgMsg?.video || tgMsg?.document || tgMsg?.audio || tgMsg?.voice
-        ? { _bridgeMedia: true }
-        : {}),
-    },
+    message: mediaMessage,
     messageTimestamp: tgMsg?.date || Math.floor(Date.now() / 1000),
     pushName: from.first_name || from.username || "Telegram User",
-    _bridge: { platform: "telegram", chatId: chat.id, invokeMsgId: tgMsg?.message_id, isBot: !!from.is_bot, hasMedia: !!(tgMsg && (tgMsg.photo || tgMsg.video || tgMsg.document || tgMsg.audio || tgMsg.voice)), isGroup: isGroupChat, isChannel: isChannelChat,
+    _bridge: { platform: "telegram", chatId: chat.id, invokeMsgId: tgMsg?.message_id, isBot: !!from.is_bot, hasMedia: !!media, media, isGroup: isGroupChat, isChannel: isChannelChat,
       // judul grup (registry .jasher — broadcast promosi lintas platform, 29 Sep)
       groupTitle: (isGroupChat || isChannelChat) ? (chat.title || null) : null,
       // USERNAME TELEGRAM ASLI (7 Okt: owner minta mention "@username" bukan
@@ -162,7 +186,13 @@ function extractContent(jid, content) {
   // Bentuk payload WA → { kind, data, caption, filename, mimetype }
   const c = typeof content === "string" ? { text: content } : content || {};
   const caption = c.caption ?? c.text ?? "";
-  const mk = (kind, data, extra = {}) => ({ kind, data, caption, ...extra });
+  const mk = (kind, data, extra = {}) => ({
+    kind,
+    data,
+    caption,
+    replyMarkup: c.reply_markup || (Array.isArray(c.buttons) ? telegramInlineKeyboard(c.buttons) : undefined),
+    ...extra,
+  });
   if (c.image) {
     const d = c.image.url || c.image;
     return mk("image", typeof d === "string" ? d : { buffer: d }, { filename: c.fileName || "image.jpg" });
@@ -185,6 +215,61 @@ function extractContent(jid, content) {
   if (c.react) return mk("react", c.react.text || c.react, {});
   if (c.sticker) return mk("image", c.sticker.url || c.sticker, { filename: "sticker.png", _sticker: true });
   return mk("text", c.text || "", {});
+}
+
+function inlineButton(text, callbackData) {
+  const data = String(callbackData || "");
+  if (!data || Buffer.byteLength(data, "utf8") > 64) return null;
+  return { text: String(text || data).slice(0, 64), callback_data: data };
+}
+
+export function telegramInlineKeyboard(buttons = []) {
+  if (!Array.isArray(buttons)) return undefined;
+  const keyboard = [];
+  let buttonCount = 0;
+  let quickRow = [];
+  const flushQuickRow = () => {
+    if (quickRow.length) {
+      keyboard.push(quickRow);
+      buttonCount += quickRow.length;
+    }
+    quickRow = [];
+  };
+  for (const button of buttons) {
+    if (buttonCount >= 100) break;
+    if (!button || typeof button !== "object") continue;
+    if (button.type === "single_select") {
+      flushQuickRow();
+      for (const section of button.sections || []) {
+        for (const row of section.rows || []) {
+          if (buttonCount >= 100) break;
+          const item = inlineButton(row.title || row.description, row.rowId || row.id);
+          if (item) {
+            keyboard.push([item]);
+            buttonCount++;
+          }
+        }
+        if (buttonCount >= 100) break;
+      }
+      continue;
+    }
+    if (button.type === "cta_url" && button.url) {
+      flushQuickRow();
+      if (buttonCount < 100) {
+        keyboard.push([{ text: String(button.text || button.url).slice(0, 64), url: button.url }]);
+        buttonCount++;
+      }
+      continue;
+    }
+    const item = inlineButton(button.text || button.displayText, button.id);
+    if (item) {
+      quickRow.push(item);
+      if (quickRow.length === 2 || buttonCount + quickRow.length >= 100) flushQuickRow();
+    }
+    if (buttonCount >= 100) break;
+  }
+  flushQuickRow();
+  return keyboard.length ? { inline_keyboard: keyboard.slice(0, 100) } : undefined;
 }
 
 async function toFilePayload(data, fetcher) {
@@ -243,31 +328,33 @@ export function makeBridgeSock({ platform, client, chatMap = null, log = () => {
         return await client.setMessageReaction(chatId, String(x.data || "👍"), invokeMsgId(chatId));
       }
       if (x.kind === "text" || (!x.data && x.caption)) {
-        const r = await client.sendMessage(chatId, (c.text ?? x.caption ?? "") + extra);
+        const r = await client.sendMessage(chatId, (c.text ?? x.caption ?? "") + extra, {
+          reply_markup: x.replyMarkup,
+        });
         lastBotMsg.set(String(chatId), r);
         return wrap(jid, r);
       }
       if (x.kind === "image") {
         const file = await toFilePayload(x.data);
-        const r = await client.sendPhoto(chatId, file, x.caption + extra);
+        const r = await client.sendPhoto(chatId, file, x.caption + extra, { reply_markup: x.replyMarkup });
         lastBotMsg.set(String(chatId), r);
         return wrap(jid, r);
       }
       if (x.kind === "video") {
         const file = await toFilePayload(x.data);
-        const r = await client.sendVideo(chatId, file, x.caption + extra);
+        const r = await client.sendVideo(chatId, file, x.caption + extra, { reply_markup: x.replyMarkup });
         lastBotMsg.set(String(chatId), r);
         return wrap(jid, r);
       }
       if (x.kind === "audio") {
         const file = await toFilePayload(x.data);
-        const r = await client.sendAudio(chatId, file, x.caption + extra);
+        const r = await client.sendAudio(chatId, file, x.caption + extra, { reply_markup: x.replyMarkup });
         lastBotMsg.set(String(chatId), r);
         return wrap(jid, r);
       }
       if (x.kind === "document") {
         const file = await toFilePayload(x.data);
-        const r = await client.sendDocument(chatId, { ...file, mimetype: x.mimetype, filename: x.filename }, x.caption + extra);
+        const r = await client.sendDocument(chatId, { ...file, mimetype: x.mimetype, filename: x.filename }, x.caption + extra, { reply_markup: x.replyMarkup });
         lastBotMsg.set(String(chatId), r);
         return wrap(jid, r);
       }
@@ -322,11 +409,15 @@ export function makeBridgeSock({ platform, client, chatMap = null, log = () => {
   sock.groupLeave = async () => true;
   sock.profilePictureUrl = async () => null;
   sock.onWhatsApp = async () => [];
-  sock.downloadMediaMessage = async () => {
-    throw new Error("Input media belum didukung di Telegram/Discord (fase 1 — kirim teks perintahnya saja)");
+  sock.downloadMediaMessage = async (message) => {
+    const fileId = message?._bridge?.media?.fileId;
+    if (platform !== "telegram" || !fileId || typeof client.downloadFile !== "function") {
+      throw new Error(`Download media belum didukung di ${platform}`);
+    }
+    return client.downloadFile(fileId);
   };
   // m.reply default Rara = relayMessage(interactiveMessage) — unwrap WA interactive
-  // (viewOnce/ephemeral nested) → teks + tombol jadi teks, biar tetep kebaca di platform lain.
+  // (viewOnce/ephemeral nested) → text + platform-native callback buttons.
   sock.relayMessage = async (jid, content) => {
     let node = content || {};
     for (const k of ["viewOnceMessage", "viewOnceMessageV2", "viewOnceMessageV2Extension", "ephemeralMessage"]) {
@@ -340,11 +431,29 @@ export function makeBridgeSock({ platform, client, chatMap = null, log = () => {
       const parts = [];
       if (im.body?.text) parts.push(im.body.text);
       const btns = im.nativeFlowMessage?.buttons || [];
-      const labels = btns.map((b) => b?.name?.buttonParamsJson ? "" : "").filter(Boolean);
-      void labels;
-      if (btns.length) parts.push("[" + btns.length + " tombol WhatsApp — lihat di WA]");
+      const buttons = [];
+      for (const button of btns) {
+        let params;
+        try { params = JSON.parse(button?.buttonParamsJson || "{}"); } catch { continue; }
+        if (button.name === "quick_reply" && params.id) {
+          buttons.push({ id: params.id, text: params.display_text || params.id });
+        } else if (button.name === "cta_url" && params.url) {
+          buttons.push({ type: "cta_url", text: params.display_text || params.url, url: params.url });
+        } else if (button.name === "single_select") {
+          buttons.push({
+            type: "single_select",
+            sections: (params.sections || []).map((section) => ({
+              rows: (section.rows || []).map((row) => ({
+                id: row.rowId || row.id,
+                title: row.title || row.description || row.rowId || row.id,
+              })),
+            })),
+          });
+        }
+      }
+      const replyMarkup = telegramInlineKeyboard(buttons);
       if (im.header?.hasMediaAttachment) parts.push("[lampiran media]");
-      return sock.sendMessage(jid, parts.join("\n\n"));
+      return sock.sendMessage(jid, { text: parts.join("\n\n"), reply_markup: replyMarkup });
     }
     if (node?.message?.conversation) return sock.sendMessage(jid, node.message.conversation);
     if (node?.conversation) return sock.sendMessage(jid, node.conversation);
@@ -354,6 +463,7 @@ export function makeBridgeSock({ platform, client, chatMap = null, log = () => {
     // Button WA gak ada di TG/Discord — jadi media+caption polos
     const payload = {};
     const t = options.type || "image";
+    if (Array.isArray(options.buttons)) payload.buttons = options.buttons;
     if (source) payload[t === "image" ? "image" : "document"] = typeof source === "string" ? { url: source } : source;
     if (text) payload.caption = text;
     if (!payload.image && !payload.document && !payload.caption) return null;
@@ -397,12 +507,11 @@ export async function handleBridgeMessage(rawMsg, sock, ctx = {}) {
       }
     }
   } catch {}
-  const body = rawMsg.message?.conversation || "";
-  if (rawMsg._bridge?.hasMedia) {
-    // fase 1: input media ditolak jujur
-    try { await sock.sendMessage(rawMsg.key.remoteJid, "Input media/gambar belum didukung di platform ini (fase 1) — kirim teks perintahnya ya."); } catch {}
-    return { handled: "media-rejected" };
-  }
+  const mediaType = rawMsg.message && Object.keys(rawMsg.message).find((key) => key.endsWith("Message"));
+  const body = rawMsg.message?.conversation
+    || rawMsg.message?.[mediaType]?.caption
+    || rawMsg.message?.[mediaType]?.text
+    || "";
   if (rawMsg.key.fromMe || rawMsg._bridge?.isBot) return { handled: "self" };
   const text = String(body).trim();
   if (!text) return { handled: "ignored" };

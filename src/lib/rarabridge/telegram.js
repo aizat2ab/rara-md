@@ -64,7 +64,7 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
   }
 
   // ── Kirim ──────────────────────────────────────────────
-  async function sendMessage(chatId, text) {
+  async function sendMessage(chatId, text, options = {}) {
     const body = String(text ?? "");
     // Batas Telegram: 4096 char/pesan — pecah jangan error
     if (body.length <= 4096) {
@@ -72,6 +72,7 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
         chat_id: chatId,
         text: body,
         link_preview_options: { is_disabled: true },
+        ...(options.reply_markup ? { reply_markup: options.reply_markup } : {}),
       });
       lastSent.set(String(chatId), r?.message_id ?? null);
       return r;
@@ -82,6 +83,7 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
         chat_id: chatId,
         text: body.slice(i, i + 4000),
         link_preview_options: { is_disabled: true },
+        ...(i + 4000 >= body.length && options.reply_markup ? { reply_markup: options.reply_markup } : {}),
       });
     }
     lastSent.set(String(chatId), last?.message_id ?? null);
@@ -120,7 +122,7 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
     }
   }
 
-  async function uploadMedia(chatId, method, field, file, caption = "", title = "") {
+  async function uploadMedia(chatId, method, field, file, caption = "", title = "", options = {}) {
     // file: { buffer, filename, mimetype } — multipart FormData (native Node 20)
     const url = `${API_BASE}/bot${token}/${method}`;
     const fd = new FormData();
@@ -128,6 +130,7 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
     if (caption) fd.append("caption", String(caption).slice(0, 1024));
     // judul audio (owner 29 Sep: "bentuk audio ada judulnya, bertuliskan voice aja")
     if (title) fd.append("title", title);
+    if (options.reply_markup) fd.append("reply_markup", JSON.stringify(options.reply_markup));
     if (file && typeof file === "object" && (file.buffer || file.url)) {
       if (file.url) fd.append(field, file.url);
       else
@@ -152,15 +155,15 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
     return r2;
   }
 
-  const sendPhoto = (chatId, file, caption) => uploadMedia(chatId, "sendPhoto", "photo", file, caption);
-  const sendVideo = (chatId, file, caption) => uploadMedia(chatId, "sendVideo", "video", file, caption);
+  const sendPhoto = (chatId, file, caption, options) => uploadMedia(chatId, "sendPhoto", "photo", file, caption, "", options);
+  const sendVideo = (chatId, file, caption, options) => uploadMedia(chatId, "sendVideo", "video", file, caption, "", options);
   // judul audio di Telegram dibaca "voice" — bukan nama file mentah (owner 29 Sep)
-  const sendAudio = (chatId, file, caption) => uploadMedia(chatId, "sendAudio", "audio", file, caption, "voice");
-  const sendDocument = (chatId, file, caption) => uploadMedia(chatId, "sendDocument", "document", file, caption);
-  const sendAnimation = (chatId, file, caption) => uploadMedia(chatId, "sendAnimation", "animation", file, caption);
+  const sendAudio = (chatId, file, caption, options) => uploadMedia(chatId, "sendAudio", "audio", file, caption, "voice", options);
+  const sendDocument = (chatId, file, caption, options) => uploadMedia(chatId, "sendDocument", "document", file, caption, "", options);
+  const sendAnimation = (chatId, file, caption, options) => uploadMedia(chatId, "sendAnimation", "animation", file, caption, "", options);
 
   // ── Terima ─────────────────────────────────────────────
-  async function pollOnce(handler) {
+  async function pollOnce(handler, callbackHandler) {
     const ms = 25_000;
     const ctrl = new AbortController();
     pollAbort = ctrl;
@@ -191,15 +194,22 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
           log(`telegram handler error: ${e?.message || e}`);
         }
       }
+      if (u.callback_query && callbackHandler) {
+        try {
+          await callbackHandler(u.callback_query, u);
+        } catch (e) {
+          log(`telegram callback handler error: ${e?.message || e}`);
+        }
+      }
     }
     void ms;
   }
 
-  async function loop(handler) {
+  async function loop(handler, callbackHandler) {
     let backoff = 1000;
     while (running) {
       try {
-        await pollOnce(handler);
+        await pollOnce(handler, callbackHandler);
         backoff = 1000;
       } catch (e) {
         if (!running) break;
@@ -211,12 +221,12 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
   }
 
   return {
-    start: async (handler) => {
+    start: async (handler, callbackHandler) => {
       if (running) return false;
       running = true;
       offset = 0;
       const me = await call("getMe", {}, "getMe");
-      loop(handler);
+      loop(handler, callbackHandler);
       return me;
     },
     stop: () => {
@@ -234,6 +244,10 @@ export function createTelegramClient({ token, log = () => {} } = {}) {
     sendAudio,
     sendDocument,
     sendAnimation,
+    answerCallbackQuery: (callbackQueryId, text = "") => call("answerCallbackQuery", {
+      callback_query_id: callbackQueryId,
+      ...(text ? { text: String(text).slice(0, 200) } : {}),
+    }),
     // util: unduh file dari Telegram (max 20 MB versi gratis Bot API)
     downloadFile: async (fileId) => {
       const f = await call("getFile", { file_id: fileId }, "getFile");

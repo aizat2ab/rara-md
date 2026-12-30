@@ -84,7 +84,9 @@ async function main() {
   check("1e. jid discord dc_<id>", rawDc.key.remoteJid === "dc_555000", rawDc.key.remoteJid);
   check("1f. chatId discord = channelId (beda dari user id!)", rawDc._bridge.chatId === "chan9");
   const rawMedia = adapter.telegramToRaw({ from: { id: 1, is_bot: false }, chat: { id: 1 }, photo: [{ file_id: "f" }], message_id: 1, date: 1 });
-  check("1g. media input ditandai _bridge.hasMedia", rawMedia._bridge.hasMedia === true);
+  check("1g. media input ditandai _bridge.hasMedia + media metadata", rawMedia._bridge.hasMedia === true && rawMedia._bridge.media.fileId === "f" && rawMedia.message.imageMessage);
+  const rawVoice = adapter.telegramToRaw({ from: { id: 1 }, chat: { id: 1 }, voice: { file_id: "v", file_size: 10 }, caption: ".transcribe", message_id: 2 });
+  check("1h. voice caption menjadi audioMessage + command caption", rawVoice.message.audioMessage?.ptt === true && rawVoice.message.audioMessage?.caption === ".transcribe");
 
   w("\n— 2. gate kategori whitelist —");
   const b = adapter.ensureBridgeState(db);
@@ -108,11 +110,11 @@ async function main() {
   w("\n— 4. sock shim: payload WA → platform —");
   const sent = [];
   const fakeClient = {
-    sendMessage: async (chatId, text) => { sent.push({ m: "text", chatId, text }); return { message_id: sent.length }; },
-    sendPhoto: async (chatId, file, caption) => { sent.push({ m: "photo", chatId, file, caption }); return { message_id: sent.length }; },
-    sendVideo: async (chatId, file, caption) => { sent.push({ m: "video", chatId, file, caption }); return { message_id: sent.length }; },
-    sendAudio: async (chatId, file, caption) => { sent.push({ m: "audio", chatId, file, caption }); return { message_id: sent.length }; },
-    sendDocument: async (chatId, file, caption) => { sent.push({ m: "document", chatId, file, caption }); return { message_id: sent.length }; },
+    sendMessage: async (chatId, text, options) => { sent.push({ m: "text", chatId, text, replyMarkup: options?.reply_markup }); return { message_id: sent.length }; },
+    sendPhoto: async (chatId, file, caption, options) => { sent.push({ m: "photo", chatId, file, caption, replyMarkup: options?.reply_markup }); return { message_id: sent.length }; },
+    sendVideo: async (chatId, file, caption, options) => { sent.push({ m: "video", chatId, file, caption, replyMarkup: options?.reply_markup }); return { message_id: sent.length }; },
+    sendAudio: async (chatId, file, caption, options) => { sent.push({ m: "audio", chatId, file, caption, replyMarkup: options?.reply_markup }); return { message_id: sent.length }; },
+    sendDocument: async (chatId, file, caption, options) => { sent.push({ m: "document", chatId, file, caption, replyMarkup: options?.reply_markup }); return { message_id: sent.length }; },
     setMessageReaction: async () => null,
     editMessageText: async (chatId, messageId, text) => { sent.push({ m: "edit", chatId, messageId, text }); return { message_id: messageId }; },
   };
@@ -145,6 +147,24 @@ async function main() {
   }
   await sock.sendMessage("tg_771234", { image: { url: "https://x.test/a.png" }, caption: "foto" });
   check("4c. image url → sendPhoto", sent.at(-1)?.m === "photo" && sent.at(-1).file.url === "https://x.test/a.png");
+  await sock.sendMessage("tg_771234", {
+    image: { url: "https://x.test/menu.jpg" },
+    caption: "Menu",
+    buttons: [
+      { id: ".menu", text: "Menu" },
+      { type: "single_select", sections: [{ rows: [{ id: ".allmenu", title: "Semua Menu" }] }] },
+    ],
+  });
+  check("4c2. menu buttons → Telegram inline keyboard", sent.at(-1)?.replyMarkup?.inline_keyboard?.flat().map((b) => b.callback_data).join(",") === ".menu,.allmenu", JSON.stringify(sent.at(-1)?.replyMarkup));
+  await sock.relayMessage("tg_771234", {
+    viewOnceMessage: { message: { interactiveMessage: {
+      body: { text: "Klik untuk lanjut" },
+      nativeFlowMessage: { buttons: [
+        { name: "quick_reply", buttonParamsJson: JSON.stringify({ display_text: "Cek", id: ".cek" }) },
+      ] },
+    } } },
+  });
+  check("4c3. interactive WA reply → Telegram callback button", sent.at(-1)?.replyMarkup?.inline_keyboard?.[0]?.[0]?.callback_data === ".cek");
   await sock.sendMessage("tg_771234", { video: { url: "https://x.test/a.mp4" }, caption: "vid" });
   check("4d. video → sendVideo", sent.at(-1)?.m === "video");
   await sock.sendMessage("tg_771234", { audio: { url: "https://x.test/a.mp3" } });
@@ -153,6 +173,10 @@ async function main() {
   check("4f. document → sendDocument + fileName", sent.at(-1)?.m === "document" && sent.at(-1).file.filename === "a.zip");
   await sock.sendMedia("tg_771234", "https://x.test/b.png", "captionnya", null, { type: "image" });
   check("4g. sendMedia(type image) → sendPhoto (jalur 112 plugin)", sent.at(-1)?.m === "photo" && sent.at(-1).caption === "captionnya");
+  const downloadClient = { ...fakeClient, downloadFile: async (id) => Buffer.from(`download:${id}`) };
+  const downloadSock = adapter.makeBridgeSock({ platform: "telegram", client: downloadClient });
+  const incomingPhoto = adapter.telegramToRaw({ from: { id: 1 }, chat: { id: 1 }, photo: [{ file_id: "small" }, { file_id: "large" }], message_id: 1 });
+  check("4g2. message.download media Telegram → downloadFile terbesar", String(await downloadSock.downloadMediaMessage(incomingPhoto)) === "download:large");
   await sock.sendMessage("tg_771234", { poll: { name: "x", options: [] }, text: "fallback teks" });
   check("4h. bentuk gak dikenal (poll) → fallback teks", sent.at(-1)?.m === "text" && /fallback teks/.test(sent.at(-1).text));
   // media gagal → jujur via teks (gak senyap)
@@ -169,7 +193,9 @@ async function main() {
 
   check("5a. non-command (teks polos) → TETAP diteruskan ke messageHandler (paritas WA — autoflow any/aichat hidup)", (await run(mkTg("halo apa kabar"))).handled === "dispatched" && dispatched.at(-1) === "tg_771234:halo apa kabar");
   check("5b. fromMe/bot sendiri → skip", (await run(mkTg(".menu", { id: 771234, is_bot: true }))).handled === "self");
-  check("5c. media input → ditolak jujur fase 1", (await run(adapter.telegramToRaw({ from: { id: 771234, is_bot: false }, chat: { id: 771234 }, photo: [{}], message_id: 5, date: 1 }))).handled === "media-rejected");
+  const mediaCmd = adapter.telegramToRaw({ from: { id: 771234, is_bot: false }, chat: { id: 771234 }, photo: [{ file_id: "f" }], caption: ".wlcmd from-photo", message_id: 5, date: 1 });
+  const mediaDispatchedBefore = dispatched.length;
+  check("5c. media + caption command → dispatch ke handler", (await run(mediaCmd)).handled === "dispatched" && dispatched.length === mediaDispatchedBefore + 1 && dispatched.at(-1) === "tg_771234:.wlcmd from-photo");
   check("5d. command whitelist → dispatch ke messageHandler", (await run(mkTg(".wlcmd tes"))).handled === "dispatched" && dispatched.at(-1) === "tg_771234:.wlcmd tes");
   const before = dispatched.length;
   // mode restriktif: cabut wildcard dulu biar gate nge-block (default sekarang "*")

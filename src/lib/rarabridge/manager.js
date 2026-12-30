@@ -116,6 +116,30 @@ export async function startTelegramBridge(opts = {}) {
       chatMap: state.telegram.chatMap,
       log: (m) => log("telegram", m),
     });
+  }, async (query) => {
+    try { await client.answerCallbackQuery?.(query.id); } catch (e) {
+      log("telegram", `callback ack gagal: ${e?.message || e}`);
+    }
+    const source = query.message;
+    if (!source?.chat || !query.from || typeof query.data !== "string") {
+      log("telegram", "callback tanpa message/chat/from/data diabaikan");
+      return;
+    }
+    const raw = telegramToRaw({
+      message_id: source.message_id,
+      date: source.date,
+      chat: source.chat,
+      from: query.from,
+      text: query.data,
+    });
+    await handleBridgeMessage(raw, sock, {
+      db,
+      messageHandler,
+      prefix,
+      platform: "telegram",
+      chatMap: state.telegram.chatMap,
+      log: (m) => log("telegram", m),
+    });
   });
 
   state.telegram.client = client;

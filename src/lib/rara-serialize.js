@@ -1341,14 +1341,18 @@ END:VCARD`;
   m.download = async (filename = null) => {
     if (!m.isMedia) return null;
 
-    const stream = await downloadContentFromMessage(
-      messageData[m.type],
-      m.type.replace("Message", ""),
-    );
-
-    let buffer = Buffer.from([]);
-    for await (const chunk of stream) {
-      buffer = Buffer.concat([buffer, chunk]);
+    let buffer;
+    if (msg._bridge && typeof sock.downloadMediaMessage === "function") {
+      buffer = Buffer.from(await sock.downloadMediaMessage(msg));
+    } else {
+      const stream = await downloadContentFromMessage(
+        messageData[m.type],
+        m.type.replace("Message", ""),
+      );
+      buffer = Buffer.from([]);
+      for await (const chunk of stream) {
+        buffer = Buffer.concat([buffer, chunk]);
+      }
     }
 
     if (filename) {
