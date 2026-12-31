@@ -1,0 +1,130 @@
+name: Read-only Deep Bot Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: read-only-deep-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Syntax, lint, and isolated regression checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Create isolated audit copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          audit_dir="$RUNNER_TEMP/rara-read-only-audit"
+          mkdir -p "$audit_dir"
+          git archive "$GITHUB_SHA" | tar -x -C "$audit_dir"
+
+      - name: Install locked dependencies in temporary copy
+        working-directory: ${{ runner.temp }}/rara-read-only-audit
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        working-directory: ${{ runner.temp }}/rara-read-only-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(
+            find plugins src test -type f \
+              \( -name '*.js' -o -name '*.mjs' -o -name '*.cjs' \) \
+              -print0 | sort -z
+          )
+          files+=(index.js config.js)
+          checked=0
+          for file in "${files[@]}"; do
+            if [[ -f "$file" ]]; then
+              node --check "$file"
+              checked=$((checked + 1))
+            fi
+          done
+          echo "Syntax check passed for $checked JavaScript files."
+
+      - name: Lint panel code with read-only audit rules
+        working-directory: ${{ runner.temp }}/rara-read-only-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/rara-audit-eslint.config.mjs" <<'EOF'
+          export default [{
+            files: ["**/*.js"],
+            languageOptions: {
+              ecmaVersion: "latest",
+              sourceType: "module"
+            },
+            rules: {
+              "constructor-super": "error",
+              "no-dupe-keys": "error",
+              "no-unreachable": "error",
+              "no-unsafe-finally": "error",
+              "valid-typeof": "error"
+            }
+          }];
+          EOF
+          npx eslint \
+            src/lib/panel/index.js \
+            plugins/owner/setpanel.js \
+            plugins/panel/server.js \
+            --no-config-lookup \
+            --config "$RUNNER_TEMP/rara-audit-eslint.config.mjs" \
+            --no-cache
+
+      - name: Run isolated offline regression suites
+        working-directory: ${{ runner.temp }}/rara-read-only-audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          suites=(
+            test/panel-config-e2e/e2e.mjs
+            test/setpanel-guard-e2e/e2e.mjs
+            test/panel-location-e2e/e2e.mjs
+            test/createpanel-e2e/e2e.mjs
+            test/cpanel-role-e2e/e2e.mjs
+            test/cpanel-allow-e2e/e2e.mjs
+            test/cpanelguard-e2e/e2e.mjs
+            test/cpanelprotect-e2e/e2e.mjs
+            test/agent-setup-e2e/local-llm.mjs
+            test/agent-setup-e2e/e2e.mjs
+            test/agent-access-e2e/e2e.mjs
+            test/apikey-central-e2e/e2e.mjs
+            test/loader-register-e2e/e2e.mjs
+          )
+          for suite in "${suites[@]}"; do
+            echo "::group::${suite}"
+            node "$suite"
+            echo "::endgroup::"
+          done
+
+      - name: Verify the checked-out project stayed unchanged
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git -C "$GITHUB_WORKSPACE" status --porcelain)" ]]; then
+            echo "::error::The checkout changed during the audit."
+            git -C "$GITHUB_WORKSPACE" status --short
+            exit 1
+          fi
+          echo "Read-only check passed: checkout has no modifications."
