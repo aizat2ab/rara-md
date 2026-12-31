@@ -2,20 +2,24 @@ import {
   callAgentProvider, DEFAULT_PROVIDERS, getAgentProviderKey, listCustomProviders, removeCustomProvider,
   saveCustomProvider, setAgentProviderKey,
 } from "./rara-ai-service.js";
+import { formatLocalModelCatalog, installLocalOllamaModel } from "./rara-local-llm.js";
 import { installCustomSkill, listCustomSkills, removeCustomSkill } from "./rara-askills.js";
 
 const HELP = [
   "Pengaturan agent (khusus owner):",
   ".aiagent/.raraaiagent llm list",
+  ".aiagent/.raraaiagent llm models | llm pull <id-model>",
   ".aiagent/.raraaiagent llm add <nama> <endpoint> <model> [api_key]",
   ".aiagent/.raraaiagent llm use <nama> | llm off | llm test <nama> | llm remove <nama>",
   ".aiagent/.raraaiagent skill list",
   ".aiagent/.raraaiagent skill add <slug> :: <deskripsi> :: <instruksi>",
   ".aiagent/.raraaiagent skill remove <slug>",
-  "LLM lokal harus sudah berjalan; agent mendaftarkan endpoint OpenAI-compatible, bukan mengunduh model. Contoh Ollama: http://127.0.0.1:11434/v1/chat/completions",
+  "Backend tersedia: AI bawaan, provider API custom, dan model lokal Ollama.",
+  "llm pull mengunduh model katalog dan mendaftarkannya otomatis; Ollama CLI dan server harus tersedia.",
+  "Provider Ollama memakai endpoint OpenAI-compatible http://127.0.0.1:11434/v1/chat/completions.",
 ].join("\n");
 
-export async function handleAgentSetupCommand(m, rawText) {
+export async function handleAgentSetupCommand(m, rawText, { onProgress } = {}) {
   const text = String(rawText || "").trim();
   const match = text.match(/^(llm|provider|skill)\b([\s\S]*)$/i);
   if (!match) return null;
@@ -29,17 +33,36 @@ export async function handleAgentSetupCommand(m, rawText) {
   if (!action || action === "help") return HELP;
 
   if (category === "llm") {
+    if (action === "models" || action === "catalog") {
+      return `Model lokal yang bisa diunduh (ukuran perkiraan):\n${formatLocalModelCatalog()}\n\nPasang dengan: llm pull <id-model>`;
+    }
+
     if (action === "list") {
       const providers = listCustomProviders();
       const active = getAgentProviderKey();
       const builtins = Object.entries(DEFAULT_PROVIDERS).map(([key, provider]) =>
         `${key}${active === key ? " [AKTIF]" : ""} — ${provider.defaultModel}`
       );
+      if (!active) builtins.push("builtin [AKTIF] — konfigurasi bawaan agent");
       const customLines = providers.map((provider) =>
         `${provider.key}${active === provider.key ? " [AKTIF]" : ""} — ${provider.model} — ${provider.endpoint} — API key ${provider.hasApiKey ? "tersimpan" : "kosong"}`
       );
       const lines = [...builtins, ...customLines];
       return [...lines, `Backend agent aktif: ${active || "default bawaan"}`].join("\n");
+    }
+
+    if (action === "pull" || action === "download" || action === "install-model") {
+      const modelId = args.split(/\s+/, 1)[0];
+      if (!modelId || args.split(/\s+/).filter(Boolean).length !== 1) {
+        return "Format: llm pull <id-model>\nGunakan llm models untuk melihat pilihan.";
+      }
+      const localModel = await installLocalOllamaModel(modelId, { onProgress });
+      const installed = saveCustomProvider({
+        name: localModel.key,
+        endpoint: "http://127.0.0.1:11434/v1/chat/completions",
+        model: localModel.tag,
+      });
+      return `Model ${localModel.tag} berhasil diunduh dan didaftarkan sebagai provider "${installed.key}". Backend aktif tidak diubah; pilih dengan "llm use ${installed.key}".`;
     }
 
     if (action === "add" || action === "install") {
@@ -53,6 +76,10 @@ export async function handleAgentSetupCommand(m, rawText) {
     if (action === "use" || action === "select") {
       const key = args.toLowerCase();
       if (!key) return "Sebutkan nama provider. Gunakan llm list untuk melihat provider.";
+      if (key === "builtin" || key === "default") {
+        setAgentProviderKey("");
+        return "Backend agent sekarang memakai konfigurasi bawaan.";
+      }
       setAgentProviderKey(key);
       return `Backend agent sekarang memakai ${key}.`;
     }

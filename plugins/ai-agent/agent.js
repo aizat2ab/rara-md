@@ -46,8 +46,8 @@ const pluginConfig = {
   alias: ["aisuperagent", "aiagent"],
   category: "ai agent",
   description: "AI Agent serba bisa — browsing web, otomasi grup, scan/generate gambar, jalanin fitur, buat fitur baru, bikin kode, unduh file, bikin file, baca halaman, skill (kbbi/gempa/hoki/lirik/dll), tool MCP, persona, inget percakapan, ngobrol pakai vn",
-  usage: ".aiagent <tugas>\n.aiagent llm list|add|use|test|remove\n.aiagent skill list|add|remove",
-  example: ".aiagent cek arti kata makan pakai skill kbbi\n.aiagent llm add ollama http://127.0.0.1:11434/v1/chat/completions llama3.1\n.aiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan",
+  usage: ".aiagent <tugas>\n.aiagent llm list|models|pull|add|use|test|remove\n.aiagent skill list|add|remove",
+  example: ".aiagent cek arti kata makan pakai skill kbbi\n.aiagent llm models\n.aiagent llm pull deepseek-coder-6-7b\n.aiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan",
   isOwner: false, isPremium: false, isGroup: false, isPrivate: false,
   cooldown: 20, energi: 3, isEnabled: true,
 };
@@ -792,11 +792,32 @@ export async function buildToolbox() {
 
 async function handler(m, { sock, db, deps } = {}) {
   const task = (m.args || []).join(" ").trim();
+  let setupStatusKey = null;
+  const updateSetupStatus = async (text) => {
+    try {
+      if (!setupStatusKey) {
+        const sent = await sock.sendMessage(m.chat, { text });
+        setupStatusKey = sent?.key || null;
+      } else {
+        await sock.sendMessage(m.chat, { text, edit: setupStatusKey });
+      }
+    } catch {}
+  };
   try {
-    const setupReply = await handleAgentSetupCommand(m, task);
-    if (setupReply !== null) return m.reply(raraWrap("agent setup", setupReply));
+    const setupReply = await handleAgentSetupCommand(m, task, { onProgress: updateSetupStatus });
+    if (setupReply !== null) {
+      const final = raraWrap("agent setup", setupReply);
+      if (setupStatusKey) {
+        try { return await sock.sendMessage(m.chat, { text: final, edit: setupStatusKey }); } catch {}
+      }
+      return m.reply(final);
+    }
   } catch (e) {
-    return m.reply(raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error"));
+    const error = raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error");
+    if (setupStatusKey) {
+      try { return await sock.sendMessage(m.chat, { text: error, edit: setupStatusKey }); } catch {}
+    }
+    return m.reply(error);
   }
 
   // 🔹 MODE SUARA (upgrade owner 18 Sep: ".aisuperagent pakai suara") —

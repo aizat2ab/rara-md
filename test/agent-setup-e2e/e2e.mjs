@@ -9,6 +9,7 @@ import {
   skillsBlock,
 } from "../../src/lib/rara-askills.js";
 import { handleAgentSetupCommand } from "../../src/lib/rara-agent-setup.js";
+import { _setOllamaRunnerForTest } from "../../src/lib/rara-local-llm.js";
 
 const settings = {};
 const db = {
@@ -74,6 +75,37 @@ await assert.rejects(
 globalThis.fetch = oldFetch;
 
 const owner = { isOwner: true };
+const catalog = await handleAgentSetupCommand(owner, "llm models");
+assert.match(catalog, /deepseek-coder-6-7b/);
+assert.match(catalog, /deepseek-coder:6\.7b/);
+let ollamaArgs;
+let progressUpdates = 0;
+_setOllamaRunnerForTest(async (args, onProgress) => {
+  ollamaArgs = args;
+  await onProgress("download running");
+});
+const localModelReply = await handleAgentSetupCommand(owner, "llm pull deepseek-coder-6-7b", {
+  onProgress: async () => { progressUpdates += 1; },
+});
+assert.deepEqual(ollamaArgs, ["pull", "deepseek-coder:6.7b"]);
+assert.equal(progressUpdates, 2);
+assert.match(localModelReply, /berhasil diunduh dan didaftarkan/);
+assert.match(localModelReply, /llm use ollama-deepseek-coder-6-7b/);
+assert.equal(getAgentProviderKey(), "custom-cloud");
+assert.equal(resolveProvider("ollama-deepseek-coder-6-7b").chatEndpoint,
+  "http://127.0.0.1:11434/v1/chat/completions");
+assert.match(await handleAgentSetupCommand(owner, "llm use builtin"), /konfigurasi bawaan/);
+assert.equal(getAgentProviderKey(), "");
+await handleAgentSetupCommand(owner, "llm use custom-cloud");
+await assert.rejects(
+  () => handleAgentSetupCommand(owner, "llm pull https://example.test/model"),
+  /ID model tidak ada di katalog aman/,
+);
+assert.match(await handleAgentSetupCommand({ isOwner: false }, "llm pull deepseek-r1-7b"),
+  /hanya bisa dilakukan owner/);
+assert.equal(removeCustomProvider("ollama-deepseek-coder-6-7b"), true);
+_setOllamaRunnerForTest(null);
+
 const installed = await handleAgentSetupCommand(
   owner,
   "llm add agent-local http://localhost:11434/v1/chat/completions qwen3 test-api-secret",

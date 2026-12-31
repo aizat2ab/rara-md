@@ -195,8 +195,8 @@ const pluginConfig = {
   alias: ["raraagent", "raraaiagent", "novaagent"],
   category: "ai",
   description: "Rara Agent — ngatur grup, ngobrol multi-turn nyambung, scan gambar, & jalanin command bot via bahasa natural",
-  usage: ".raraaiagent <perintah/pertanyaan>\n.raraaiagent llm list|add|use|test|remove\n.raraaiagent skill list|add|remove\n.raraagent reset|pakai suara|suara <nama>",
-  example: ".raraaiagent llm add ollama http://127.0.0.1:11434/v1/chat/completions llama3.1\n.raraaiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan\n.raraaiagent apa itu nodejs",
+  usage: ".raraaiagent <perintah/pertanyaan>\n.raraaiagent llm list|models|pull|add|use|test|remove\n.raraaiagent skill list|add|remove\n.raraagent reset|pakai suara|suara <nama>",
+  example: ".raraaiagent llm models\n.raraaiagent llm pull deepseek-coder-6-7b\n.raraaiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan\n.raraaiagent apa itu nodejs",
   isOwner: false,
   isPremium: false,
   isGroup: false,
@@ -210,11 +210,32 @@ const pluginConfig = {
 async function handler(m, { sock, conn, config, db }) {
   const text = m.args.join(" ").trim() ||
     m.text?.replace(/^\.raraagent\s+/i, "").trim();
+  let setupStatusKey = null;
+  const updateSetupStatus = async (status) => {
+    try {
+      if (!setupStatusKey) {
+        const sent = await sock.sendMessage(m.chat, { text: status });
+        setupStatusKey = sent?.key || null;
+      } else {
+        await sock.sendMessage(m.chat, { text: status, edit: setupStatusKey });
+      }
+    } catch {}
+  };
   try {
-    const setupReply = await handleAgentSetupCommand(m, text);
-    if (setupReply !== null) return m.reply(raraWrap("agent setup", setupReply));
+    const setupReply = await handleAgentSetupCommand(m, text, { onProgress: updateSetupStatus });
+    if (setupReply !== null) {
+      const final = raraWrap("agent setup", setupReply);
+      if (setupStatusKey) {
+        try { return await sock.sendMessage(m.chat, { text: final, edit: setupStatusKey }); } catch {}
+      }
+      return m.reply(final);
+    }
   } catch (e) {
-    return m.reply(raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error"));
+    const error = raraWrap("agent setup", `Gagal: ${e?.message || "konfigurasi tidak tersimpan"}`, "error");
+    if (setupStatusKey) {
+      try { return await sock.sendMessage(m.chat, { text: error, edit: setupStatusKey }); } catch {}
+    }
+    return m.reply(error);
   }
 
   // ada gambar (langsung/reply) → teks boleh kosong, langsung scan (jangan print help)
