@@ -2,13 +2,13 @@
 
 # RARA AI — MULTI DEVICE
 
-**Bot WhatsApp multi-device berbasis Baileys (Node.js) dengan 6.700+ command, 2.079+ plugin, dan 54 kategori — AI, RPG, downloader, panel Pterodactyl, dan otomasi lengkap dalam satu bot.**
+**A Baileys-based (Node.js) multi-device WhatsApp bot with 6,700+ commands, 2,079+ plugins, and 54 categories — AI, RPG, downloads, Pterodactyl panel management, and automation in one bot.**
 
 <p>
   <img src="https://img.shields.io/badge/Version-24.2.8-orange?style=flat-square&logo=git&logoColor=white">
-  <img src="https://img.shields.io/badge/Plugin-2.079%2B-blue?style=flat-square&logo=fire">
-  <img src="https://img.shields.io/badge/Command-6.700%2B-blueviolet?style=flat-square&logo=terminal">
-  <img src="https://img.shields.io/badge/Kategori-54-green?style=flat-square&logo=folder">
+  <img src="https://img.shields.io/badge/Plugin-2%2C079%2B-blue?style=flat-square&logo=fire">
+  <img src="https://img.shields.io/badge/Command-6%2C700%2B-blueviolet?style=flat-square&logo=terminal">
+  <img src="https://img.shields.io/badge/Categories-54-green?style=flat-square&logo=folder">
   <img src="https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=node.js&logoColor=white">
 </p>
 
@@ -31,130 +31,130 @@
 
 ---
 
-## Daftar Isi
+## Table of Contents
 
-- [Update Terbaru](#update-terbaru)
-- [Fitur Unggulan](#fitur-unggulan)
-- [Statistik Bot](#statistik-bot)
-- [Arsitektur](#arsitektur)
-- [Instalasi](#instalasi)
-- [Konfigurasi](#konfigurasi)
-- [Command Penting](#command-penting)
-- [Spesifikasi Server](#spesifikasi-server)
-- [Dokumentasi](#dokumentasi)
-- [Kontribusi & Lisensi](#kontribusi--lisensi)
+- [Latest Updates](#latest-updates)
+- [Key Features](#key-features)
+- [Bot Statistics](#bot-statistics)
+- [Architecture](#architecture)
+- [Installation](#installation)
+- [Configuration](#configuration)
+- [Key Commands](#key-commands)
+- [Server Requirements](#server-requirements)
+- [Documentation](#documentation)
+- [Contributing & License](#contributing--license)
 
 ---
 
-## Update Terbaru (Okt 2026)
+## Latest Updates (October 2026)
 
-- **Repo Publik + Template API Key** — lisensi proprietary Aizat (bukan MIT). Semua API key dikirim kosong sebagai template; isi via `.setkey` tanpa edit kode. Prioritas akses: `.setkey` (database) → `apikeys.json` → environment variable.
-- **Sentralisasi API Key** — seluruh 79 key tersebar di plugin & config lama dipusatkan ke `src/lib/apikey/apikeys.json` dengan label `fitur` + `web` per key, diakses lewat fungsi `getApiKey()`.
-- **Laboratorium Fitur Eksperimen (`.lab`)** — kendali fitur eksperimental per-chat/global: nyalakan, matikan, dan pantau telemetri per fitur, auto-disable kalau error 5x beruntun.
-- **Mood Bot (`.botmood`)** — mood bot dihitung dari data nyata (error rate, uptime, aktivitas), bukan random.
-- **QA Stability Gates** — 5 gerbang kualitas wajib per fitur: integration test database asli, state/session test (disconnect auto-reconnect), rate limiting & concurrency, input validation (pesan non-teks gak crash), dan error boundary + graceful shutdown (reply nanggung selesai dulu sebelum restart).
-- **Send Queue Anti-Ban** — semua balasan melewati antrean FIFO per-chat dengan jeda acak human-like, chat berbeda paralel — mengurangi risiko banned WhatsApp.
-- **Bridge Telegram & Discord (`.bridge`)** — command bot bisa dijalankan dari Telegram/Discord, plus notifikasi dua arah ke grup/channel Telegram.
-- **21 Game AI Rich (`.airichgame`)** — sudoku, minesweeper, sliding puzzle, connect four vs AI minimax, hangman, maze, watersort, dan lainnya — dikirim sebagai HTML interaktif dimainkan langsung di browser HP, anti-scroll.
-- **APK Builder (`.buildapk`)** — build project web jadi APK asli langsung dari bot: auto-detect build.sh/Gradle/Flutter/WebView, sign otomatis.
-- **Panel Scope Granular (`.addaksescpanel`)** — akses panel bisa dibatasi per ID panel (reseller cuma bisa kasih izin panel miliknya), plus `.addcpanel` gate izin create & `.cpanelprotect` proteksi aksi berbahaya.
-- **Doctor Family** — `.bootdoctor` (sekali otomatis saat pairing pertama + manual), `.botdoctor` (self-heal), `.autoapicheck` (monitoring API key 24 jam).
-- **9Router Lokal** — gateway AI lokal 747 model jalan bareng bot, self-heal + auto-respawn; `.9routeragent` = AI agent dengan websearch, browse, dan eksekusi command Rara.
-- **VPS Self-Service** — `.myvps` / `.gantipwvps` registry untuk user, panduan lengkap [panduan/VPS-PANEL.md](panduan/VPS-PANEL.md) (instal panel, wings, tunnel permanen, troubleshooting).
-- **Kartu Pesan Profesional** — semua balasan bot (menu, usage, error, notifikasi) berformat kartu media lebar penuh dengan thumbnail kustom per fitur.
+- **Public Repository + API Key Template** — Aizat's proprietary license (not MIT). API keys are blank in the public template; add them with `.setkey` without editing code. Lookup priority: `.setkey` (database) → `apikeys.json` → environment variable.
+- **Centralized API Keys** — all 79 keys previously spread across plugins and legacy config are now centralized in `src/lib/apikey/apikeys.json`, with `feature` and `web` labels for each key, and accessed through `getApiKey()`.
+- **Experimental Feature Lab (`.lab`)** — control experimental features per chat or globally: enable, disable, and monitor per-feature telemetry; automatically disable a feature after five consecutive errors.
+- **Bot Mood (`.botmood`)** — the bot's mood is calculated from real data (error rate, uptime, and activity), not randomly.
+- **QA Stability Gates** — five required quality gates for every feature: integration tests against a real database, state/session tests (automatic reconnection after disconnects), rate limiting and concurrency, input validation (non-text messages must not crash the bot), and error boundaries with graceful shutdown (finish pending replies before restarting).
+- **Anti-Ban Send Queue** — all replies go through a per-chat FIFO queue with human-like random delays; different chats are processed in parallel to reduce the risk of a WhatsApp ban.
+- **Telegram & Discord Bridge (`.bridge`)** — run bot commands from Telegram or Discord, and send two-way notifications to Telegram groups and channels.
+- **21 Rich AI Games (`.airichgame`)** — Sudoku, Minesweeper, sliding puzzles, Connect Four against a minimax AI, Hangman, mazes, Water Sort, and more. Games are delivered as interactive HTML and played directly in a mobile browser, with scrolling disabled.
+- **APK Builder (`.buildapk`)** — build a web project into a real APK directly from the bot: automatically detects build.sh, Gradle, Flutter, or WebView projects and signs the APK.
+- **Granular Panel Scopes (`.addaksescpanel`)** — restrict panel access by panel ID (resellers can grant access only to their own panels), with `.addcpanel` permission gating and `.cpanelprotect` safeguards for dangerous actions.
+- **Doctor Family** — `.bootdoctor` (runs automatically on first pairing and can also be run manually), `.botdoctor` (self-healing), and `.autoapicheck` (24-hour API key monitoring).
+- **Local 9Router** — a local AI gateway with 747 models that runs alongside the bot, with self-healing and automatic respawning. `.9routeragent` provides an AI agent with web search, browsing, and Rara command execution.
+- **VPS Self-Service** — `.myvps` / `.gantipwvps` user registry, with a complete guide in [panduan/VPS-PANEL.md](panduan/VPS-PANEL.md) (panel and Wings installation, persistent tunnels, and troubleshooting).
+- **Professional Message Cards** — all bot replies (menus, usage instructions, errors, and notifications) use full-width media cards with feature-specific thumbnails.
 
 > Update lengkap per versi: lihat [commit history](https://github.com/itsmeeaizat1/Rara-AI-Multi-Device/commits/main).
 
 ---
 
-## Fitur Unggulan
+## Key Features
 
 ### AI & Agent
-- **AI Multi-Engine** — chat, gambar, suara, dan video dari puluhan model dengan rantai fallback otomatis; banyak endpoint gratis tanpa API key.
-- **AI Agent Cerdas** — tugas multi-langkah dengan 4.727 skill (katalog skills.sh), loop kerja iteratif (rencana → kerja → kritik → koreksi), memori jangka panjang per pengguna, dan izin berjenjang member/premium/owner.
-- **9Router Agent** — AI agent level superagent: web search live, browse halaman web, dan eksekusi command bot langsung dari agent.
-- **TTS & Voice** — multi-voice, voice clone, pengenal lagu, dan voice note natural.
+- **Multi-Engine AI** — chat, image, audio, and video from dozens of models with automatic fallback; many free endpoints require no API key.
+- **Smart AI Agent** — multi-step tasks with 4,727 skills (the skills.sh catalog), iterative work loops (plan → act → critique → correct), long-term per-user memory, and tiered member/premium/owner permissions.
+- **9Router Agent** — a super-agent-level AI agent with live web search, web browsing, and direct execution of bot commands.
+- **TTS & Voice** — multiple voices, voice cloning, song recognition, and natural-sounding voice notes.
 
-### RPG & Game
-- **RPG System Lengkap** — 150+ game & fitur RPG: petualangan, berburu, mancing, menara seribu pintu, guild war, ekonomi multi-mata-uang, gacha pity system, hingga Time Capsule event dunia.
-- **21 Game Interaktif** — arcade HTML dimainkan langsung di browser HP: sudoku, minesweeper, 2048, connect four AI, tetris, flappy, snake, dan lainnya.
-- **Animasi Sinematik** — tiap game punya animasi khas dari pustaka animasi terpusat.
+### RPG & Games
+- **Complete RPG System** — 150+ RPG games and features: adventures, hunting, fishing, the Thousand Door Tower, guild wars, a multi-currency economy, a gacha pity system, and global Time Capsule events.
+- **21 Interactive Games** — HTML arcade games played directly in a mobile browser: Sudoku, Minesweeper, 2048, AI Connect Four, Tetris, Flappy Bird, Snake, and more.
+- **Cinematic Animations** — every game has its own animations from a centralized animation library.
 
 ### Media & Downloader
-- **Downloader Multi-Platform** — YouTube, TikTok, Instagram, Facebook, Spotify, SoundCloud, Threads, dan lainnya dengan deteksi platform otomatis + fallback multi-provider.
-- **Sticker & Maker** — stiker, efek gambar, 80+ gaya AI (ghibli, disney, pixel, dll), canvas kreatif.
-- **Pencarian Tempat + Pin Lokasi** — hasil lengkap dengan ulasan, jam buka, dan pin lokasi asli WhatsApp.
+- **Multi-Platform Downloader** — YouTube, TikTok, Instagram, Facebook, Spotify, SoundCloud, Threads, and more, with automatic platform detection and multi-provider fallback.
+- **Stickers & Creative Tools** — stickers, image effects, 80+ AI styles (Ghibli, Disney, pixel art, etc.), and a creative canvas.
+- **Place Search + Location Pins** — detailed results with reviews, opening hours, and native WhatsApp location pins.
 
-### Otomasi & Info Realtime
-- **Daily Briefing** — kartu ringkasan pagi: cuaca, gempa, jadwal tim, agenda, saldo RPG.
-- **Peringatan Dini** — gempa multi-provider (BMKG, USGS, JMA, EMSC), cuaca ekstrem, peringatan tsunami.
-- **9 Notifier Otomatis** — cuaca, sholat, BMKG, anime, film, jadwal bola, crypto, loker, web watcher — ke grup/DM/saluran sesuai jadwal.
-- **Auto-Order** — topup game, SMM, akun premium: bayar QRIS, bot proses & pantau, struk otomatis.
+### Automation & Real-Time Information
+- **Daily Briefing** — a morning summary card with weather, earthquakes, team schedules, agenda, and RPG balance.
+- **Early Warnings** — multi-provider earthquake alerts (BMKG, USGS, JMA, EMSC), severe weather, and tsunami warnings.
+- **9 Automatic Notifiers** — weather, prayer times, BMKG, anime, movies, football schedules, crypto, job listings, and website monitoring, delivered to groups, DMs, or channels on schedule.
+- **Auto-Order** — game top-ups, SMM, and premium accounts: pay with QRIS, let the bot process and track the order, and receive an automatic receipt.
 
-### Panel & Infrastruktur
-- **Panel Pterodactyl 100 Slot** — hirarki Owner > CEO > Reseller, auto-order user, create server otomatis, monitoring resource, backup Drive.
-- **APK Builder** — build APK dari project web/Flutter/Gradle langsung dari chat.
-- **Jadibot Multi-Session** — tiap nomor jadi bot penuh dengan session terisolasi & auto-restore.
-- **Bridge Telegram/Discord** — satu bot, tiga platform.
+### Panel & Infrastructure
+- **100-Slot Pterodactyl Panel** — Owner > CEO > Reseller hierarchy, user auto-orders, automatic server creation, resource monitoring, and Drive backups.
+- **APK Builder** — build APKs from web, Flutter, or Gradle projects directly from chat.
+- **Jadibot Multi-Session Bots** — turn each number into a full bot with an isolated session and automatic restoration.
+- **Telegram/Discord Bridge** — one bot across three platforms.
 
-### Keamanan & Stabilitas
-- **5 QA Gates** — setiap fitur lolos integration test, state/session test, rate limiting, input validation, dan error boundary sebelum masuk produksi.
-- **Send Queue Anti-Ban** — jeda acak human-like per chat, paralel antar chat.
-- **Self-Healing** — auto-reconnect, doctor otomatis, respawn proses mati, graceful shutdown.
+### Security & Stability
+- **5 QA Gates** — every feature must pass integration tests, state/session tests, rate limiting, input validation, and error-boundary checks before release.
+- **Anti-Ban Send Queue** — human-like random delays per chat, with parallel processing across chats.
+- **Self-Healing** — automatic reconnection, automated diagnostics, respawning of dead processes, and graceful shutdown.
 
-> Daftar command lengkap tersedia langsung di bot via `.allmenu` (54 kategori).
+> The complete command list is available in the bot via `.allmenu` (54 categories).
 
 ---
 
-## Statistik Bot
+## Bot Statistics
 
-| Metric | Jumlah |
+| Metric | Count |
 |--------|--------|
-| Total Plugin | 2.079 |
-| Total Command | 6.700+ (utama + alias) |
-| Kategori | 54 |
+| Total Plugins | 2,079 |
+| Total Commands | 6,700+ (main + aliases) |
+| Categories | 54 |
 | AI Model (9router) | 747 |
 | Game RPG & Interaktif | 255+ |
-| API Key Terpusat | 79 provider |
+| Centralized API Keys | 79 providers |
 | Panel Pterodactyl | 100 slot (28 plugin kontrol) |
-| Notifier Otomatis | 9 |
-| Agent Skill | 4.727 |
+| Automatic Notifiers | 9 |
+| Agent Skills | 4,727 |
 | Test Suite E2E | 115+ suite regresi |
 
 ---
 
-## Arsitektur
+## Architecture
 
 ```
 Rara-AI-Multi-Device/
 ├── index.js                  # Entry point + graceful shutdown
-├── config.js                 # Thin aggregator config (359+ plugin import dari sini)
+├── config.js                 # Thin config aggregator (359+ plugins are imported through here)
 ├── src/
 │   ├── connection.js         # Koneksi Baileys + reconnect + send queue
 │   ├── lib/
-│   │   ├── apikey/           # Pusat API key: apikeys.json + getApiKey()
-│   │   ├── rara-send-queue.js # Antrean FIFO per-chat anti-ban
-│   │   ├── rara-database.js  # Database JSON + persistensi kv (tahan restart)
-│   │   ├── rara-plugins.js   # Plugin loader & registry
+│   │   ├── apikey/           # Central API key store: apikeys.json + getApiKey()
+│   │   ├── rara-send-queue.js # Per-chat FIFO anti-ban queue
+│   │   ├── rara-database.js  # JSON database + persistent key-value storage
+│   │   ├── rara-plugins.js   # Plugin loader and registry
 │   │   ├── panel/            # Klien Pterodactyl & provisioning server
 │   │   └── rara-9router-local.js # Gateway AI lokal self-heal
 │   └── database/             # Store runtime (template kosong di repo publik)
-├── plugins/                  # 2.079+ plugin, 54 kategori folder
-├── assets/                   # Thumbnail per fitur, game HTML, media
-├── panduan/                  # Dokumentasi deep-dive (VPS, 9router, AICALL...)
-└── test/                     # 115+ suite E2E & regresi
+├── plugins/                  # 2,079+ plugins across 54 category folders
+├── assets/                   # Feature thumbnails, HTML games, and media
+├── panduan/                  # In-depth guides (VPS, 9router, AICALL...)
+└── test/                     # 115+ E2E and regression suites
 ```
 
-**Prinsip desain:**
-- **API key terpusat** — `getApiKey('nama')` dengan prioritas `.setkey` (DB) → `apikeys.json` → env; repo publik berisi template kosong.
-- **Database JSON tahan restart** — setingan, session, dan data user di-flush ke `settings/kv.json` otomatis.
-- **Kartu pesan terpusat** — `raraWrap`/`raraCaption` menghasilkan kartu media seragam dengan thumbnail kustom per fitur.
+**Design principles:**
+- **Centralized API keys** — `getApiKey('name')` uses `.setkey` (DB) → `apikeys.json` → env priority; the public repository contains blank templates.
+- **Restart-resilient JSON database** — settings, sessions, and user data are automatically flushed to `settings/kv.json`.
+- **Centralized message cards** — `raraWrap`/`raraCaption` generate consistent media cards with feature-specific thumbnails.
 
 ---
 
-## Instalasi
+## Installation
 
-> **Catatan:** repo ini adalah **template publik tanpa API key**. Sebagian besar fitur jalan gratis; fitur premium (AI tertentu, downloader berat) butuh key yang dipasang via `.setkey`.
+> **Note:** this repository is a **public template with no API keys**. Most features work for free; premium features (certain AI models and resource-intensive downloads) require a key configured with `.setkey`.
 
 ### 1. Clone & Install
 
@@ -164,92 +164,92 @@ cd Rara-AI-Multi-Device
 npm install
 ```
 
-### 2. Jalankan & Pairing
+### 2. Run & Pair
 
 ```bash
 npm start
 ```
 
-Bot menanyakan nomor bot, lalu menampilkan **kode pairing 8 digit**. Buka WhatsApp di HP → *Perangkat Tertaut* → *Tautkan Perangkat* → masukkan kode.
+The bot will ask for its phone number, then display an **8-digit pairing code**. On your phone, open WhatsApp → *Linked devices* → *Link a device* → enter the code.
 
 Alternatif langsung:
 
 ```bash
-npm start 6281234567890          # langsung dengan nomor
+npm start 6281234567890          # start directly with the phone number
 npm start -- --pairing 6281234567890
 ```
 
-Tekan Enter tanpa mengisi nomor untuk mode **QR Code**.
+Press Enter without entering a number to use **QR Code** mode.
 
 ### 3. Pterodactyl Panel
 
-1. Buat server Node.js v22+, startup file `node index.js`
-2. Clone repo di dalam server, `npm install`
-3. Start — pairing code muncul di console
+1. Create a Node.js v22+ server with `node index.js` as the startup command.
+2. Clone the repository on the server and run `npm install`.
+3. Start the server — the pairing code will appear in the console.
 
-### 4. Mulai Pakai
+### 4. Get Started
 
-- `.menu` — menu ringkas, `.allmenu` — 54 kategori lengkap
-- `.setkey <provider> <key>` — pasang API key tanpa edit kode
-- `.switch` — on/off fitur per grup
-- `.bootdoctor` — health check semua API sekaligus (owner)
+- `.menu` — quick menu; `.allmenu` — all 54 categories
+- `.setkey <provider> <key>` — configure an API key without editing code
+- `.switch` — enable or disable features per group
+- `.bootdoctor` — check all APIs at once (owner only)
 
 ---
 
-## Konfigurasi
+## Configuration
 
-**Yang paling sering dipakai:**
+**Most-used settings:**
 
 | Area | Command |
 |------|---------|
-| API Key | `.setkey <provider> <key>` — prioritas DB > apikeys.json > env |
-| Saluran WA | `.setsaluan <link>` |
-| Panel Ptero | `.setpanel <id> <domain> <apikey>` |
-| Moderasi | `.anti18+ on`, `.antijudi on`, `.antilink on` |
-| Toko & Payment | `.toko add`, `.setpayment add` |
-| Otomatis | `.autoweather`, `.autoloker`, `.autosholat`, `.autobmkg` |
+| API key | `.setkey <provider> <key>` — priority: DB > apikeys.json > environment |
+| WhatsApp channel | `.setsaluan <link>` |
+| Pterodactyl panel | `.setpanel <id> <domain> <apikey>` |
+| Moderation | `.anti18+ on`, `.antijudi on`, `.antilink on` |
+| Store & payments | `.toko add`, `.setpayment add` |
+| Automation | `.autoweather`, `.autoloker`, `.autosholat`, `.autobmkg` |
 | Bridge | `.bridge ownerid add telegram <id>` → `.bridge on telegram` |
-| Fitur eksperimen | `.lab on <fitur>` — coba fitur baru per-chat |
+| Experimental features | `.lab on <feature>` — try a new feature in a chat |
 
-**Jadibot (multi-session):**
+**Jadibot (multi-session bots):**
 
-| Command | Fungsi |
+| Command | Description |
 |---------|--------|
-| `.jadibot` | Jadikan nomor kamu jadi bot (pairing code) |
-| `.jadibot <nomor>` | Pasang nomor lain jadi bot |
-| `.jadibot qr` | Mode QR Code |
-| `.stopjadibot` | Hentikan session (tersimpan, auto-restore saat restart) |
+| `.jadibot` | Turn your number into a bot (pairing code) |
+| `.jadibot <phone-number>` | Set up another number as a bot |
+| `.jadibot qr` | Use QR Code mode |
+| `.stopjadibot` | Stop a session (saved and automatically restored on restart) |
 
 ---
 
-## Command Penting
+## Key Commands
 
-| Command | Fungsi |
+| Command | Description |
 |---------|--------|
-| `.menu` / `.allmenu` | Navigasi fitur |
-| `.switch` | On/off fitur terpusat (per fitur / bulk / master) |
-| `.aisuperagent` / `.raraagent` | AI agent multi-langkah, 4.727 skill |
-| `.9routeragent` | AI agent superagent: websearch + browse + command |
-| `.sticker` | Stiker dari foto/video |
-| `.ytmp3` / `.ytmp4` / `.aio` | Download multi-platform |
-| `.briefing` | Briefing harian: cuaca, gempa, jadwal, agenda |
-| `.mapss` | Cari tempat + pin lokasi |
-| `.wxalert` / `.bencanawatch` | Peringatan dini cuaca & gempa/tsunami |
-| `.airichgame` | 21 game interaktif di browser HP |
-| `.buildapk` | Build project jadi APK |
-| `.cpanel` | Create akun & server Pterodactyl |
-| `.addaksescpanel` | Beri akses panel (scope per ID panel) |
-| `.lab` / `.botmood` | Fitur eksperimen & mood bot |
-| `.bootdoctor` / `.botdoctor` | Health check bot & self-heal |
-| `.autoapicheck` | Monitoring API key otomatis |
-| `.bridge` | Bridge Telegram/Discord |
-| `.myvps` | Info & ganti password VPS (self-service) |
-| `.rpgprofile` / `.working` / `.daily` | RPG: profil, kerja, klaim harian |
-| `.owner` / `.donasi` | Kontak owner & dukungan |
+| `.menu` / `.allmenu` | Browse features |
+| `.switch` | Centralized feature controls (per feature / bulk / master) |
+| `.aisuperagent` / `.raraagent` | Multi-step AI agent with 4,727 skills |
+| `.9routeragent` | Super-agent AI: web search + browsing + commands |
+| `.sticker` | Create stickers from photos or videos |
+| `.ytmp3` / `.ytmp4` / `.aio` | Download from multiple platforms |
+| `.briefing` | Daily briefing: weather, earthquakes, schedules, and agenda |
+| `.mapss` | Search for places and share location pins |
+| `.wxalert` / `.bencanawatch` | Early warnings for severe weather, earthquakes, and tsunamis |
+| `.airichgame` | 21 interactive games in a mobile browser |
+| `.buildapk` | Build a project into an APK |
+| `.cpanel` | Create Pterodactyl accounts and servers |
+| `.addaksescpanel` | Grant panel access (scoped by panel ID) |
+| `.lab` / `.botmood` | Experimental features and bot mood |
+| `.bootdoctor` / `.botdoctor` | Bot health checks and self-healing |
+| `.autoapicheck` | Automatic API key monitoring |
+| `.bridge` | Telegram/Discord bridge |
+| `.myvps` | View VPS information and change its password (self-service) |
+| `.rpgprofile` / `.working` / `.daily` | RPG profile, work, and daily rewards |
+| `.owner` / `.donasi` | Contact the owner and support the project |
 
 ---
 
-## Spesifikasi Server
+## Server Requirements
 
 | Resource | Minimum | Rekomendasi |
 |----------|---------|-------------|
@@ -259,53 +259,53 @@ Tekan Enter tanpa mengisi nomor untuk mode **QR Code**.
 | Disk | 5 GB | 10 GB |
 | Node.js | v22 | v22 LTS |
 
-⚠️ **Minimum mutlak 2 GB RAM + 2 GB Swap + 150% CPU + 5 GB Disk** — di bawah itu bot gak stabil.
+⚠️ **Absolute minimum: 2 GB RAM + 2 GB swap + 150% CPU + 5 GB disk** — below this, the bot may be unstable.
 
-**Tambahan kalau fitur ekstra aktif:**
+**Additional resources when extra features are enabled:**
 
-| Fitur aktif | Spek naik jadi |
+| Enabled feature | Required resources |
 |-------------|----------------|
-| 9router (gateway AI lokal, 747 model) | 3 GB RAM · 250% CPU · 6 GB Disk |
-| Bridge Telegram/Discord | 3 GB RAM · 200% CPU · 6 GB Disk |
-| 9router + Bridge | 4 GB RAM · 300% CPU · 8 GB Disk |
+| 9router (local AI gateway, 747 models) | 3 GB RAM · 250% CPU · 6 GB disk |
+| Telegram/Discord bridge | 3 GB RAM · 200% CPU · 6 GB disk |
+| 9router + bridge | 4 GB RAM · 300% CPU · 8 GB disk |
 
-Cocok jalan di **Pterodactyl, VPS, Termux, dan Docker**.
+Runs on **Pterodactyl, VPS, Termux, and Docker**.
 
 ---
 
-## Dokumentasi
+## Documentation
 
-| Dokumen | Isi |
+| Document | Contents |
 |---------|-----|
-| [panduan/VPS-PANEL.md](panduan/VPS-PANEL.md) | Instal panel Pterodactyl + wings, egg, tunnel permanen, DNS, troubleshooting |
-| [panduan/9ROUTER.md](panduan/9ROUTER.md) | Gateway AI lokal 747 model |
-| [panduan/INSTALASI-BOT.md](panduan/INSTALASI-BOT.md) | Panduan instalasi bot lengkap |
-| [panduan/AICALL.md](panduan/AICALL.md) | Stack panggilan suara AI |
-| [panduan/HIAI.md](panduan/HIAI.md) / [panduan/VOIPCALL.md](panduan/VOIPCALL.md) | AI agent MCP & telepon/video call |
+| [panduan/VPS-PANEL.md](panduan/VPS-PANEL.md) | Pterodactyl panel and Wings installation, eggs, persistent tunnels, DNS, and troubleshooting |
+| [panduan/9ROUTER.md](panduan/9ROUTER.md) | Local AI gateway with 747 models |
+| [panduan/INSTALASI-BOT.md](panduan/INSTALASI-BOT.md) | Complete bot installation guide |
+| [panduan/AICALL.md](panduan/AICALL.md) | AI voice-calling stack |
+| [panduan/HIAI.md](panduan/HIAI.md) / [panduan/VOIPCALL.md](panduan/VOIPCALL.md) | MCP AI agents and phone/video calls |
 | [panduan/WEBPANEL.md](panduan/WEBPANEL.md) | Web dashboard |
 
 ---
 
-## Kontribusi & Lisensi
+## Contributing & License
 
 Copyright (c) 2024-2026 **Aizat** (github.com/itsmeeaizat1)  
 All Rights Reserved. Made in Indonesia 🇮🇩
 
-- **Royalty-free** — penggunaan (pribadi maupun komersial) TIDAK dipungut royalti atau biaya lisensi; cukup kredit & attribusi yang benar.
-- **Tanpa modifikasi** — merombak/mengubah bagian file, struktur fitur, maupun fitur DILARANG. Customisasi hanya 3: mengisi API key, menseting nama owner sendiri, & menambahkan credit kontribusi (kredit Aizat tetap wajib ada).
-- Sebagian komponen adalah karya turunan library [Baileys (WhiskeySockets)](https://github.com/WhiskeySockets/Baileys) di bawah MIT License.
+- **Royalty-free** — no royalties or license fees are charged for personal or commercial use; proper credit and attribution are required.
+- **No modifications** — modifying files, feature structure, or features is PROHIBITED. Only three customizations are allowed: adding API keys, setting your own owner name, and adding contribution credit (Aizat's credit must remain).
+- Some components are derivative works of the [Baileys (WhiskeySockets)](https://github.com/WhiskeySockets/Baileys) library under the MIT License.
 
-Lihat file [LICENSE](LICENSE) untuk ketentuan lengkap.
+See [LICENSE](LICENSE) for the complete terms.
 
-- Menemukan bug? Buka [issue](https://github.com/itsmeeaizat1/Rara-AI-Multi-Device/issues)
-- Mau kontribusi fitur? Pull request ke branch fitur, maintainer merge
-- Jangan commit API key atau data user — repo pakai template kosong + `.setkey`
+- Found a bug? Open an [issue](https://github.com/itsmeeaizat1/Rara-AI-Multi-Device/issues).
+- Want to contribute a feature? Open a pull request against a feature branch for the maintainer to review and merge.
+- Do not commit API keys or user data — the repository uses blank templates and `.setkey`.
 
 ---
 
 ## About
 
-Saya adalah Aizat, pengembang bot WhatsApp ini. Jika kamu ingin mengikuti perkembangan atau menghubungi saya, temukan saya di media sosial:
+I'm Aizat, the developer of this WhatsApp bot. Follow the project or get in touch with me on social media:
 
 <p align="center">
   <a href="https://www.tiktok.com/@itsmee_aizat"><img src="https://img.shields.io/badge/TikTok-@itsmee_aizat-black?style=flat-square&logo=tiktok&logoColor=white"></a>
