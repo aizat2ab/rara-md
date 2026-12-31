@@ -674,13 +674,21 @@ Panel punya 2 jenis API key — tempat bikinnya BEDA dan fungsinya BEDA:
 2. Di sidebar admin, buka **Application API** → klik **Create New**
 3. Description bebas (misal `Rara Bot`) → Allowed IPs kosongin aja → **Create**
 4. Copy key yang muncul (format `ptla_xxx...`) — **⚠️ cuma ditampilin SEKALI!** Kalau kehilang, delete dan bikin baru.
-5. Daftarin ke bot (chat WA owner, di bot):
+5. Daftarkan ke bot melalui chat pribadi owner. Cara termudah, isi domain dan PTLA dalam satu command:
 
 ```
-.setpanel v1 apikey ptla_xxx...
+.setpanel v1 https://panel.domainmu.com ptla_xxx...
 ```
 
-Dengan ptla doang, SEMUA fitur create udah jalan:
+Untuk memakai PTLC juga, tambahkan key tersebut sebagai argumen terakhir. Tes domain, koneksi API, dan permission PTLA dengan `.setpanel v1 test`:
+
+```
+.setpanel v1 https://panel.domainmu.com ptla_xxx... ptlc_xxx...
+```
+
+Setup satu command di atas bisa diganti dengan perintah terpisah `.setpanel v1 https://panel.domainmu.com` dan `.setpanel v1 apikey ptla_xxx...`. Key hanya boleh dikirim ke bot melalui chat pribadi; bot tidak akan menampilkan key kembali.
+
+Dengan PTLA saja, fitur create berikut sudah tersedia:
 - `.cpanel client, 5gb 5gb, 200, user, 628xxx, 1` → user biasa + server (tanpa akses admin)
 - `.cpanel admin, 5gb 5gb, 200, user, 628xxx, 1` → user + server SEKALIGUS akses admin (owner bot only)
 
@@ -696,9 +704,7 @@ Kepakenya cuma 2:
 - **User login bot (gak perlu bikin manual!)** — user cukup `.cpanel login <username>,<password>,1`, bot otomatis bikinin session ptlc pribadinya sendiri (berlaku 7 hari). Key dari halaman Account gak dipakai sama sekali di jalur ini.
 - **`capikey` owner (opsional)** — kalau KAMU mau bot bisa `.cpanel status` / `.cpanel upload` ke server milik user lain atas nama akunmu:
 
-```
-.setpanel v1 capikey ptlc_xxx...
-```
+`.setpanel v1 capikey ptlc_xxx...` (kirim melalui chat pribadi owner).
 
 > 💡 Tanpa capikey pun bot tetap fungsi penuh: create (client/admin), power start/stop/restart/kill, listserver — semua via ptla. `ptlc_` murni kontrol akun, bukan buat bikin server.
 
@@ -707,6 +713,8 @@ Kepakenya cuma 2:
 ```
 .setpanel v1 http://IP_VPS
 ```
+
+Slot yang sama tersedia dari `v1` sampai `v100`; cek daftar dan status dengan `.setpanel status`. Contoh setup slot lain: `.setpanel v100 https://panel-lain.example.com ptla_xxx...`.
 
 > ⚠️ Gunakan URL panel yang aktif (IP langsung atau tunnel). Jangan pakai URL tunnel lama yang udah mati/ganti.
 > Gotcha nyata: kalau build panel kamu dimodif auth-nya (pernah kejadian: API ditolak 401 terus padahal key bener), cek middleware `auth` di `app/Http/Kernel.php` — group `api` harus pakai `AuthenticateApiKey` (bawaan Ptero), bukan `auth:sanctum` polos. Fix-nya: middleware `AuthenticateApiKeyOrSanctum` yang terima `ptla_`/`ptlc_` dulu, fallback sanctum buat UI.

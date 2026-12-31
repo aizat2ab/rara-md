@@ -42,13 +42,6 @@ function parseServerNum(arg) {
   return num >= 1 && num <= MAX_PANELS ? num : null;
 }
 
-function maskKey(key) {
-  const s = String(key || "");
-  if (!s) return "-";
-  if (s.length <= 10) return s.substring(0, 4) + "****";
-  return s.substring(0, 6) + "****" + s.slice(-4);
-}
-
 async function handler(m, { sock }) {
   const prefix = m.prefix || ".";
   const args = (m.args || []).map((a) => String(a).trim()).filter(Boolean);
@@ -87,8 +80,8 @@ async function handler(m, { sock }) {
       if (!p?.apikey && !p?.capikey) continue;
       shown++;
       txt += "v" + i + ":\n";
-      txt += "  PTLA: " + (p.apikey ? maskKey(p.apikey) : "-") + "\n";
-      txt += "  PTLC: " + (p.capikey ? maskKey(p.capikey) : "-") + "\n\n";
+      txt += "  PTLA: " + (p.apikey ? "tersimpan" : "-") + "\n";
+      txt += "  PTLC: " + (p.capikey ? "tersimpan" : "-") + "\n\n";
     }
     if (shown === 0) txt += "(belum ada key ter-set — pakai " + prefix + "server plta ptla_xxxx 1)\n";
     const configured = listPanels().length;
@@ -116,7 +109,7 @@ async function handler(m, { sock }) {
   const serverNum = parseServerNum(args[2]);
   if (!serverNum) {
     return m.reply(
-      raraWrap("server", "Nomor server wajib diisi (1-100).\n\n💡 *Contoh:* " + prefix + "server " + sub + " " + key.substring(0, 6) + "**** 1\n(1 = server pertama v1)")
+      raraWrap("server", "Nomor server wajib diisi (1-100).\n\n💡 *Contoh:* " + prefix + "server " + sub + " <api-key> 1\n(1 = server pertama v1)")
     );
   }
 
@@ -137,6 +130,10 @@ async function handler(m, { sock }) {
   const field = sub === "plta" ? "apikey" : "capikey";
   const label = sub === "plta" ? "PTLA" : "PTLC";
 
+  if (m.isGroup) {
+    return m.reply(raraWrap("server", "Demi keamanan, kirim command berisi API key hanya lewat chat pribadi dengan bot."));
+  }
+
   const result = setPanelField(serverNum, field, key);
   if (!result.success) {
     return m.reply(raraWrap("server", "❌ Gagal set " + label + ": " + result.error));
@@ -149,7 +146,7 @@ async function handler(m, { sock }) {
   }
 
   let txt = "✅ " + label + " SERVER " + serverLabel + " DI-SET\n\n";
-  txt += "Key: `" + maskKey(key) + "`\n";
+  txt += "Key: tersimpan (dirahasiakan)\n";
   txt += "Jenis: *" + label + "* (" + (sub === "plta" ? "application/admin — buat create & kontrol semua" : "client — buat operasi client") + ")\n";
   txt += "Server: *" + serverLabel + "*\n\n";
   txt += "PTLA & PTLC aman berdampingan — key lain TIDAK dihapus.\n";

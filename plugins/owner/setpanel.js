@@ -3,15 +3,17 @@ import { raraError, raraEmpty, raraGuide, raraNoInput } from "../../src/lib/rara
 import { buildLocationMismatchHelp } from "../../src/lib/panel/locations.js";
 import config from '../../config.js'
 import { raraWrap } from "../../src/lib/rara-menu-style.js"
-import { setPanelField, clearPanelField, MAX_PANELS, getPanel } from "../../src/lib/panel/index.js"
+import {
+    setPanelConfig, setPanelField, MAX_PANELS, getPanel, testPanelConnection,
+} from "../../src/lib/panel/index.js"
 
 const pluginConfig = {
     name: 'setpanel',
     alias: ["setpanel"],
     category: 'owner',
     description: 'Update domain & key panel pterodactyl (untuk Cloudflare tunnel dinamis)',
-    usage: '.setpanel <v1-v100> <domain> atau .setpanel <v1-v100> apikey <key> atau .setpanel <v1-v100> capikey <key>',
-    example: '.setpanel v1 https://abc.trycloudflare.com',
+    usage: '.setpanel <v1-v100> <domain> <ptla_key> [ptlc_key] | .setpanel <v1-v100> test | <field> <value>',
+    example: '.setpanel v1 https://panel.example.com ptla_xxxx',
     isOwner: true,
     isPremium: false,
     isGroup: false,
@@ -23,7 +25,7 @@ const pluginConfig = {
 
 
 function updateConfigField(serverKey, field, value) {
-    // Persistence via JSON store (src/data/ptero-panels.json) — merge otomatis ke config saat startup
+    // Persistence via JSON store — merge otomatis ke config saat startup
     // (menggantikan edit config.js via regex yang gak match lagi sejak config pindah ke external.js)
     const num = String(serverKey || '').replace('server', '')
     return setPanelField(num, field, value)
@@ -39,7 +41,7 @@ async function handler(m, { sock }) {
         const getStatus = (cfg) => (cfg?.domain && cfg?.apikey) ? 'ON' : 'OFF'
 
         let txt = 'SET PANEL CONFIG\n\n'
-        txt += 'Update domain & key panel langsung dari sini.\nCocok untuk Cloudflare tunnel yang URL-nya berubah.\n'
+        txt += 'Atur domain dan key panel langsung dari sini. Key hanya boleh dikirim lewat chat pribadi.\n'
         txt += 'Slot panel: v1 - v100 (100 domain panel berbeda)\n\n'
         txt += 'Status Panel (yang terkonfigurasi):\n'
         let configured = 0
@@ -58,6 +60,12 @@ async function handler(m, { sock }) {
         txt += '  capikey = PTLC (awalan ptlc_) key client\n'
         txt += '  → opsional: operasi client tanpa login\n'
         txt += '\nCara pakai:\n'
+        txt += '  ' + prefix + 'setpanel v1 https://domain.com ptla_xxxx\n'
+        txt += '  (cara cepat: set domain + PTLA sekaligus)\n\n'
+        txt += '  ' + prefix + 'setpanel v1 https://domain.com ptla_xxxx ptlc_xxxx\n'
+        txt += '  (opsional: sertakan PTLC juga)\n\n'
+        txt += '  ' + prefix + 'setpanel v1 test\n'
+        txt += '  (tes koneksi domain + PTLA)\n\n'
         txt += '  ' + prefix + 'setpanel v1 https://domain.com\n'
         txt += '  (set domain panel server v1)\n\n'
         txt += '  ' + prefix + 'setpanel v1 apikey ptla_xxxx\n'
@@ -112,6 +120,35 @@ async function handler(m, { sock }) {
 
     const serverKey = 'server' + serverNum
 
+    if (args[1]?.toLowerCase() === 'test' && args.length === 2) {
+        const result = await testPanelConnection(serverNumInt)
+        const message = result.ok
+            ? `✅ Panel V${serverNumInt} terhubung dan PTLA berfungsi.\nServer terlihat: ${result.visibleServers}${result.totalServers === null ? '' : `/${result.totalServers}`}`
+            : `❌ Tes panel V${serverNumInt} gagal.\n${result.error}`
+        return m.reply(raraWrap('setpanel', message))
+    }
+
+    // One-command setup: .setpanel v1 https://panel.example.com ptla_xxx [ptlc_xxx]
+    if (/^ptl[ac]_/i.test(args[2] || '') && !/^ptla_/i.test(args[2] || '')) {
+        return m.reply(raraWrap('setpanel', 'Key client (ptlc_) tidak bisa dipakai sebagai PTLA. Gunakan format capikey untuk PTLC.'))
+    }
+    if (/^ptla_/i.test(args[2] || '')) {
+        if (m.isGroup) {
+            return m.reply(raraWrap('setpanel', 'Kirim command berisi API key hanya lewat chat pribadi dengan bot.'))
+        }
+        if (args.length > 4 || (args[3] && !/^ptlc_/i.test(args[3]))) {
+            return m.reply(raraWrap('setpanel', 'Format cepat: .setpanel v1 https://domain.com ptla_xxxx [ptlc_xxxx]\nPTLC opsional. Key hanya dikirim lewat chat pribadi.'))
+        }
+        let domain = args[1]
+        if (!domain.startsWith('http://') && !domain.startsWith('https://')) domain = 'https://' + domain
+        const fields = { domain, apikey: args[2] }
+        if (args[3]) fields.capikey = args[3]
+        const result = setPanelConfig(serverNumInt, fields)
+        if (!result.success) return m.reply(raraWrap('setpanel', 'Gagal menyimpan konfigurasi: ' + result.error))
+        if (config.pterodactyl?.[serverKey]) Object.assign(config.pterodactyl[serverKey], result.fields)
+        return m.reply(raraWrap('setpanel', `Panel V${serverNumInt} tersimpan.\nDomain: ${result.fields.domain}\nPTLA: tersimpan (dirahasiakan)${result.fields.capikey ? '\nPTLC: tersimpan (dirahasiakan)' : ''}\n\nTes koneksi: ${prefix}setpanel v${serverNumInt} test`))
+    }
+
     // Cek apakah args[1] adalah field name atau domain
     const fieldNames = ['apikey', 'capikey', 'egg', 'nestid', 'location']
     const secondArg = args[1]?.toLowerCase()
@@ -135,15 +172,18 @@ async function handler(m, { sock }) {
             return m.reply(raraWrap('setpanel', 'Value tidak boleh kosong.\n\n💡 *Contoh:* ' + prefix + 'setpanel v1 apikey ptla_xxxx'))
         }
 
-        // Jangan tampilkan key di response
-        const maskedValue = secondArg.includes('key') ? value.substring(0, 6) + '...' : value
+        if (['apikey', 'capikey'].includes(secondArg) && m.isGroup) {
+            return m.reply(raraWrap('setpanel', 'Kirim command berisi API key hanya lewat chat pribadi dengan bot.'))
+        }
+
         const result = updateConfigField(serverKey, secondArg, value)
         if (result.success) {
             // Update config object in memory juga
             if (config.pterodactyl?.[serverKey]) {
                 config.pterodactyl[serverKey][secondArg] = value
             }
-            return m.reply(raraWrap('setpanel', serverArg.toUpperCase() + ' ' + secondArg + ' berhasil diupdate\n\nNilai: ' + maskedValue + '\n\nPerubahan langsung aktif, tidak perlu restart'))
+            const valueStatus = secondArg.includes('key') ? 'tersimpan (dirahasiakan)' : value
+            return m.reply(raraWrap('setpanel', serverArg.toUpperCase() + ' ' + secondArg + ' berhasil diupdate\n\nNilai: ' + valueStatus + '\n\nPerubahan langsung aktif, tidak perlu restart'))
         } else {
             return m.reply(raraWrap('setpanel', 'Gagal update: ' + result.error))
         }
