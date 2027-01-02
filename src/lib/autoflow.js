@@ -2,9 +2,15 @@
 // lib/autoflow.js — MESIN eksekusi rule automation (ESM)
 // Membaca rule dari database/autoflow.json (file yang sama dengan .autonovaai)
 
-import { foldHistory, appendTurn, clearSession, clearSessionPrefix } from "./rara-ai-session.js";
+import {
+  foldHistory,
+  appendTurn,
+  clearSessionPrefix,
+  agentConversationKey,
+  clearAgentSessionsForUser,
+} from "./rara-ai-session.js";
 import fs from "fs";
-import { memoryBlock, extractMemories } from "./rara-memory.js";
+import { memoryBlock, extractMemories, isMemoryOn } from "./rara-memory.js";
 import { getDatabase } from "./rara-database.js";
 
 const DB = "./src/database/ai/autoflow.json";
@@ -72,7 +78,7 @@ export function clearAichatMemory(ruleId, chat, sender) {
   // — key lama rule:chat:sender di file lama ikut dibersihin biar gak nyangkut
   let n = 0;
   if (sender) {
-    if (clearSession(`agent:${sender}`)) n++;
+    n += clearAgentSessionsForUser(sender);
   } else if (chat) {
     n += clearSessionPrefix(`agent:`);
   } else {
@@ -193,11 +199,11 @@ async function execute(conn, m, rule, extra = {}) {
         if (!userText.trim()) break;
         const persona = a.value?.trim() || "";
 
-        // 🔹 MEMORY PER-USER TERPADU: key "agent:<sender>" — SAMA dengan .raraai
-        // → obrolan di .raraai diterusin di aichat autoflow & sebaliknya (1 sistem)
+        // Riwayat agent dibagi antar fitur hanya di dalam chat dan pengguna yang sama.
         const senderName = m?.pushName || (user ? user.split("@")[0] : "user");
-        const memKey = `agent:${user || "anon"}`;
-        const historyCtx = foldHistory(memKey, { userName: senderName });
+        const memoryEnabled = !!user && isMemoryOn(getDatabase(), user);
+        const memKey = agentConversationKey(user, chat, m?.isGroup);
+        const historyCtx = memoryEnabled ? foldHistory(memKey, { userName: senderName }) : "";
 
         // 🔹 MEMORY JANGKA PANJANG (upgrade #2, owner 25 Sep 2026: "autonovaagent
         // juga harusnya punya memory jangka panjang krna itu ai otomatis") —
@@ -206,7 +212,9 @@ async function execute(conn, m, rule, extra = {}) {
         // jawaban. Rule aichat = AI OTOMATIS — dia wajib inget user kayak agent manual.
         const db = getDatabase();
         let memSys = "";
-        try { memSys = memoryBlock(getDatabase(), user, userText); } catch {}
+        if (memoryEnabled) {
+          try { memSys = memoryBlock(getDatabase(), user, userText); } catch {}
+        }
 
         // gaya custom owner (kalau diisi) ditempel jadi instruksi konteks —
         // runAgent tetap otomatis pilih mode (persona/research/tools) dari isi
@@ -273,7 +281,7 @@ async function execute(conn, m, rule, extra = {}) {
               try { await send({ text: parts[i] }); ok = true; } catch { break; }
               if (!ok) break;
             }
-            appendTurn(memKey, userText, String(res?.answer || "").trim());
+            if (memoryEnabled) appendTurn(memKey, userText, String(res?.answer || "").trim());
             try { extractMemories(getDatabase(), user, userText, String(res?.answer || "").trim()).catch(() => {}); } catch {}
           }
           // mode suara (VOICE_KEYS.anovaagent, per chat) — keyword request

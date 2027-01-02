@@ -13,7 +13,12 @@ import { raraWrap, raraGuide } from "../../src/lib/rara-menu-style.js";
 import { mediaResultCard, probeBuffer } from "../../src/lib/rara-media-result.js";
 import te from "../../src/lib/rara-error.js";
 import { runAgent, generatePlugin } from "../../src/lib/rara-agent.js";
-import { memoryBlock, extractMemories } from "../../src/lib/rara-memory.js";
+import { memoryBlock, extractMemories, isMemoryOn } from "../../src/lib/rara-memory.js";
+import {
+  getAgentHistory,
+  getAgentHistoryEntries,
+  saveAgentHistory,
+} from "../../src/lib/rara-agent-history.js";
 import { skillsBlock } from "../../src/lib/rara-askills.js";
 import { smallcapsText } from "../../src/lib/styler.js";
 import {
@@ -539,8 +544,8 @@ function buildLegacyExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = nu
   // 🧠 memory — ingat percakapan agent sebelumnya di chat ini
   const memory = deps.memory || (async () => {
     try {
-      const cur = db?.setting?.("agentMemory") || {};
-      const list = cur[m.chat] || [];
+      if (!isMemoryOn(db, m.sender)) return { ok: false, msg: "Memori sedang dimatikan" };
+      const list = getAgentHistoryEntries(db, m.chat, m.sender);
       if (!list.length) return { ok: false, msg: "Belum ada percakapan agent yang gue inget di chat ini" };
       const lines = list.slice(-5).reverse().map(e => `- [${e.mode || "?"}] tugas: ${e.task} → hasil: ${e.summary}`);
       return { ok: true, msg: "Riwayat diingat", evidence: "Riwayat percakapan agent di chat ini (terbaru di atas):\n" + lines.join("\n") };
@@ -724,30 +729,6 @@ function buildExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = null) {
   installBuiltinTools();
   // legacy ikut di ctx → tiap pemanggilan buildExecutors membawa m/sock-nya SENDIRI
   return buildExecutorMap({ m, sock, db, mediaBuffer, deps, onStatus, isOwner: !!m?.isOwner, legacy: legacyMap });
-}
-
-// simpan jejak percakapan agent per chat (db.setting agentMemory) — biar inget
-function saveAgentMemory(db, chat, task, mode, answer) {
-  try {
-    if (!db?.setting) return;
-    const cur = db.setting("agentMemory") || {};
-    const list = cur[chat] || [];
-    list.push({
-      t: Date.now(),
-      task: String(task || "").slice(0, 200),
-      mode: mode || "-",
-      summary: String(answer || "").replace(/\s+/g, " ").slice(0, 200),
-    });
-    cur[chat] = list.slice(-20); // 20 tugas terakhir per chat
-    db.setting("agentMemory", cur);
-  } catch {}
-}
-
-function getAgentHistory(db, chat) {
-  try {
-    const cur = db?.setting?.("agentMemory") || {};
-    return (cur[chat] || []).slice(-5).map(e => `- [${e.mode || "?"}] tugas: ${e.task} → hasil: ${e.summary}`);
-  } catch { return []; }
 }
 
 // 🔹 UPGRADE 18 Sep 2026 (request owner: "fitur suaraa ini jg bsa di
@@ -945,7 +926,7 @@ async function handler(m, { sock, db, deps } = {}) {
       act: (a, ctx) => execAction(a, ctx, m, sock),
       execTools: executors,
       toolbox,
-      history: getAgentHistory(db, m.chat),
+      history: isMemoryOn(db, m.sender) ? getAgentHistory(db, m.chat, m.sender) : [],
       // 🔹 MEMORY LAYER: fakta durabel tentang user (store sama dengan .raraai/
       // .raraagent) — biar superagent juga inget user antar sesi (owner 25 Sep:
       // "harusnya nyambung ke dua ai agent raraagent dan aisuperagent")
@@ -982,7 +963,9 @@ async function handler(m, { sock, db, deps } = {}) {
     }
 
     // inget jejak percakapan (biar .agent ingat percakapan sebelumnya)
-    saveAgentMemory(db, m.chat, task, res.mode, res.answer);
+    if (isMemoryOn(db, m.sender)) {
+      saveAgentHistory(db, m.chat, m.sender, task, res.mode, res.answer);
+    }
     // 🔹 auto-ekstrak fakta durabel baru dari tugas+jawaban ini (fire-and-forget,
     // gak nge-block pengiriman; hormatin toggle .memory on/off per user)
     try { extractMemories(db, m.sender, task, res.answer).catch(() => {}); } catch {}

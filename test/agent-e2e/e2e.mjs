@@ -431,8 +431,8 @@ w("\n— plugin TOOLS end-to-end: command dispatch + memory store —");
   const finalMsg = sent.filter(s => !s.includes("ʟᴀɴɢᴋᴀʜ")).pop() || "";
   check("command tool jalan via deps", dispatched[0]?.cmd === "sticker");
   check("laporan ke user", finalMsg.includes("sticker"));
-  check("memory tersimpan", Array.isArray(memStore.agentMemory?.["x@g.us"]) && memStore.agentMemory["x@g.us"].length === 1);
-  check("memory isi mode+task", memStore.agentMemory["x@g.us"][0].mode === "tools");
+  check("memory tersimpan per chat dan user", Array.isArray(memStore.agentMemory?.["x@g.us::s@w"]) && memStore.agentMemory["x@g.us::s@w"].length === 1);
+  check("memory isi mode+task", memStore.agentMemory["x@g.us::s@w"][0].mode === "tools");
 }
 
 w("\n— plugin TOOLS: download file via deps stub —");

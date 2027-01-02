@@ -26,7 +26,7 @@ function memoryFactsInline(db, sender, query) {
   try {
     if (!isMemoryOn(db, sender)) return "";
     const rel = relevantMemories(db, sender, query, 5);
-    return rel.map((f) => `- ${f.text}`).join("\n");
+    return rel.map((f) => `- [${f.category || "profile"}] ${f.text}`).join("\n");
   } catch { return ""; }
 }
 
@@ -34,16 +34,23 @@ function memoryFactsInline(db, sender, query) {
 const pending = new Map();
 
 // 🔹 CHAT: session history multi-turn — pakai modul TERPADU rara-ai-session.js
-// (key "agent:<sender>" → SATU memori bersama sama .autonovaai/aichat autoflow,
-// persist di file → inget obrolan walau bot restart)
-import { getSession as getSharedSession, appendTurn, clearSession } from "../../src/lib/rara-ai-session.js";
+// (riwayat tersimpan per pengguna; di grup key juga mencakup chat)
+import {
+  getSession as getSharedSession,
+  appendTurn,
+  clearSession,
+  agentConversationKey,
+} from "../../src/lib/rara-ai-session.js";
+import { getDatabase } from "../../src/lib/rara-database.js";
 import { getTioEndpoint } from "../../src/lib/config/env-loader.js";
-const sessionKey = (m) => `agent:${m.sender}`;
-function getSession(key) {
+const sessionKey = (m) => agentConversationKey(m.sender, m.chat, m.isGroup);
+function getSession(key, enabled = true) {
+  if (!enabled) return [];
   // format modul: [{role, content, ts}] — sama kayak format lama
   return getSharedSession(key).map((h) => ({ role: h.role, content: h.content }));
 }
-function appendSession(key, role, content) {
+function appendSession(key, role, content, enabled = true) {
+  if (!enabled) return [];
   // appendTurn(key, user, ai) — sesuaikan role
   if (role === "user") appendTurn(key, content, null);
   else appendTurn(key, null, content);
@@ -210,6 +217,7 @@ const pluginConfig = {
 async function handler(m, { sock, conn, config, db }) {
   const text = m.args.join(" ").trim() ||
     m.text?.replace(/^\.raraagent\s+/i, "").trim();
+  const memoryEnabledNow = isMemoryOn(db, m.sender);
   let setupStatusKey = null;
   const updateSetupStatus = async (status) => {
     try {
@@ -442,12 +450,12 @@ async function handler(m, { sock, conn, config, db }) {
   const imageSource = directImage || quotedImage;
   if (imageSource) {
     const key = sessionKey(m);
-    const history = getSession(key);
+    const history = getSession(key, memoryEnabledNow);
     const question = text || "Jelaskan apa yang ada di gambar ini secara lengkap dan berguna.";
     try {
     await m.react("🕒");
       await setStatus("👀 " + smallcapsText("Scanning..."));
-      appendSession(key, "user", `(mengirim gambar) ${question}`);
+      appendSession(key, "user", `(mengirim gambar) ${question}`, memoryEnabledNow);
       const stopRotateV = startStatusRotation([
         "👀 " + smallcapsText("Scanning..."),
         "🔍 " + smallcapsText("Searching..."),
@@ -476,7 +484,7 @@ async function handler(m, { sock, conn, config, db }) {
             imageBuffer: buffer,
             question,
             instruction: sysPrompt,
-            sessionKey: key,
+            sessionKey: memoryEnabledNow ? key : "",
           });
           if (!v?.status || !v?.text) throw new Error("rantai vision gagal jawab");
           answer = v.text;
@@ -485,7 +493,7 @@ async function handler(m, { sock, conn, config, db }) {
       } finally {
         stopRotateV();
       }
-      appendSession(key, "assistant", answer);
+      appendSession(key, "assistant", answer, memoryEnabledNow);
       const { text: visibleText, action } = parseAIResponse(answer);
       if (action) {
         await setStatus("⚡ " + smallcapsText("raraagent sedang mengeksekusi: " + action.command));
@@ -510,10 +518,10 @@ async function handler(m, { sock, conn, config, db }) {
   // user jawab "iya" / "mau" malah dibalas sapaan generik kayak sesi baru.
   // 🔹 QUOTED: kalau user reply pesan, teks pesan itu ikut jadi konteks
   const sessionKeyNow = sessionKey(m);
-  const histSnapshot = [...getSession(sessionKeyNow)];
+  const histSnapshot = [...getSession(sessionKeyNow, memoryEnabledNow)];
   const quotedText = m.quoted?.text?.trim() || "";
   const textForAi = quotedText ? `${text}\n\n[User membalas pesan ini — jadikan konteks]: ${quotedText.slice(0, 500)}` : text;
-  appendSession(sessionKeyNow, "user", text);
+  appendSession(sessionKeyNow, "user", text, memoryEnabledNow);
 
   // TAHAP 1: localParse (instan, tanpa API) — cek pola grup
   let decision = localParse(text);
@@ -575,7 +583,7 @@ async function handler(m, { sock, conn, config, db }) {
         const botName = config?.bot?.name || "Rara AI";
         const key = sessionKey(m);
         // user text sudah di-append di atas (jalur utama) — pakai snapshot-nya
-        const history = [...getSession(key)];
+        const history = [...getSession(key, memoryEnabledNow)];
         const messages = [...history.slice(-20).map(i => ({ role: i.role, content: i.content }))];
         const aiConfig = config?.aiHelp || {};
         const systemPrompt = buildSystemPrompt(prefix, botName) + memoryBlock(db, m.sender, text);
@@ -592,7 +600,7 @@ async function handler(m, { sock, conn, config, db }) {
             maxTokens: 4096, senderJid: m.sender,
           });
         }
-        appendSession(key, "assistant", reply);
+        appendSession(key, "assistant", reply, memoryEnabledNow);
         // 🔹 MEMORY: ekstrak fakta durabel — fire-and-forget, gak nge-block jawaban
         extractMemories(db, m.sender, text, reply).catch(() => {});
         const { text: visibleText, action } = parseAIResponse(reply);
@@ -622,7 +630,7 @@ async function handler(m, { sock, conn, config, db }) {
   if (!decision?.tool || !AGENT_TOOLS[decision.tool]) {
     if (decision?.reply) {
       // catat jawaban AI ke sesi — biar turn berikutnya tetap nyambung
-      appendSession(sessionKeyNow, "assistant", decision.reply);
+      appendSession(sessionKeyNow, "assistant", decision.reply, memoryEnabledNow);
       // 🔹 MEMORY: ekstrak fakta durabel — fire-and-forget, gak nge-block jawaban
       extractMemories(db, m.sender, textForAi, decision.reply).catch(() => {});
       const { text: visibleText, action } = parseAIResponse(decision.reply);
@@ -735,7 +743,8 @@ async function handler(m, { sock, conn, config, db }) {
     // dan fokus ke pesan user TERBARU.
     const argSummary = Object.entries(finalArgs || {}).map(([k, v]) => `${k}=${String(v).slice(0, 80)}`).join(", ");
     appendSession(sessionKeyNow, "assistant",
-      `[SUDAH DIEKSEKUSI] tool "${decision.tool}"${argSummary ? ` (${argSummary})` : ""} — ${confirmText}`);
+      `[SUDAH DIEKSEKUSI] tool "${decision.tool}"${argSummary ? ` (${argSummary})` : ""} — ${confirmText}`,
+      memoryEnabledNow);
     try { await sock.sendMessage(m.chat, { react: { text: "🐣", key: m.key } }); } catch {}
   } catch (e) {
     try { await sock.sendMessage(m.chat, { react: { text: "❌", key: m.key } }); } catch {}
@@ -757,7 +766,9 @@ export function raraaiConfirmHandler(m, sock) {
       if (!tool) return m.reply(raraWrap("raraagent", "Tool-nya gak ketemu lagi (dicabut?)", "error"));
       try {
         await tool.run(sock, m, p.args);
-        appendSession(`agent:${m.sender}`, "assistant", `[SUDAH DIEKSEKUSI] tool "${p.tool}" — ${tool.done || ""}`);
+        const db = getDatabase();
+        const key = sessionKey(m);
+        appendSession(key, "assistant", `[SUDAH DIEKSEKUSI] tool "${p.tool}" — ${tool.done || ""}`, isMemoryOn(db, m.sender));
         m.reply(tool.done || "");
       }
       catch (e) { m.reply(raraWrap("raraagent", `Gagal: ${e.message}`, "error")); }
