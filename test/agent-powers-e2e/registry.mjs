@@ -18,10 +18,20 @@ R.defineTool({
   run: async (c) => ({ ok: true, msg: "baca " + c.path, got: c }),
 });
 R.defineTool({ name: "halo", desc: "sapa", order: 10, example: { text: "x" }, args: { text: {} }, run: async (c) => ({ ok: true, msg: "halo " + (c.text || "") }) });
+let dangerRuns = 0;
+R.defineTool({
+  name: "dangerwrite",
+  desc: "ubah file penting",
+  perm: "owner",
+  danger: true,
+  retrySafe: false,
+  args: { path: { required: true } },
+  run: async () => { dangerRuns++; return { ok: true, msg: "ditulis" }; },
+});
 throws(() => R.defineTool({ name: "halo", desc: "d", run() {} }), /sudah terdaftar/, "duplikat ditolak");
 
 console.log("[2] turunan otomatis");
-ok(R.listToolNames().join() === "halo,readfile", "urutan sesuai order");
+ok(R.listToolNames().join() === "halo,readfile,dangerwrite", "urutan sesuai order");
 ok(R.hasTool("HALO") && !R.hasTool("nope"), "hasTool case-insensitive");
 const d = R.describeTools();
 ok(/halo \(sapa/.test(d) && /readfile \(baca file — isi "path" \(wajib, path relatif\)/.test(d) && /\[OWNER saja\]/.test(d), "describeTools memuat skema + penanda owner");
@@ -48,11 +58,19 @@ console.log("[4] buildExecutorMap — gate level kode");
 {
   const asUser = R.buildExecutorMap({ m: { isOwner: false } });
   const asOwner = R.buildExecutorMap({ m: { isOwner: true } });
-  ok(Object.keys(asUser).join() === "halo,readfile", "semua tool masuk peta");
+  ok(Object.keys(asUser).join() === "halo,readfile,dangerwrite", "semua tool masuk peta");
   const u = await asUser.readfile({ tool: "readfile", path: "a" });
   ok(u.ok === false && /owner/.test(u.msg), "non-owner ditolak di tool owner");
   const o = await asOwner.readfile({ tool: "readfile", path: "a" });
   ok(o.ok === true && o.msg === "baca a", "owner lolos");
+  const noApproval = await asOwner.dangerwrite({ tool: "dangerwrite", path: "x" });
+  ok(noApproval.ok === false && noApproval.approvalDenied === true && dangerRuns === 0, "danger ditolak tanpa callback persetujuan");
+  const denied = R.buildExecutorMap({ m: { isOwner: true }, requestApproval: async () => false });
+  ok((await denied.dangerwrite({ tool: "dangerwrite", path: "x" })).ok === false && dangerRuns === 0, "danger tidak berjalan saat user menolak");
+  const approvalError = R.buildExecutorMap({ m: { isOwner: true }, requestApproval: async () => { throw new Error("prompt gagal"); } });
+  ok((await approvalError.dangerwrite({ tool: "dangerwrite", path: "x" })).approvalDenied === true && dangerRuns === 0, "error approval tetap gagal aman");
+  const approved = R.buildExecutorMap({ m: { isOwner: true }, requestApproval: async () => true });
+  ok((await approved.dangerwrite({ tool: "dangerwrite", path: "x" })).ok === true && dangerRuns === 1, "danger baru berjalan setelah disetujui");
   const miss = await asOwner.readfile({ tool: "readfile", __missing: ["path"] });
   ok(miss.ok === false && /butuh: path/.test(miss.msg), "arg wajib kosong → pesan jelas");
   const seam = R.buildExecutorMap({ m: { isOwner: false }, deps: { halo: async () => ({ ok: true, msg: "SEAM" }) } });

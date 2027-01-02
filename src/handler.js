@@ -38,6 +38,7 @@ const notFoundCooldownMap = new Map();
 const NOT_FOUND_COOLDOWN_MS = (config.features?.commandSuggestionCooldown || 5) * 1000;
 
 function checkCooldown(m, plugin) {
+  if (isAgentControlCommand(m, plugin)) return true;
   if (!plugin?.config?.cooldown || plugin.config.cooldown <= 0) return true;
   if (m.isOwner || m.fromMe) return true;
   const key = `${m.sender}:${m.command}`;
@@ -49,6 +50,12 @@ function checkCooldown(m, plugin) {
   }
   cooldownMap.set(key, now);
   return true;
+}
+
+function isAgentControlCommand(m, plugin) {
+  if (plugin?.config?.name !== "aisuperagent") return false;
+  return ["status", "progress", "cancel", "stop", "approve", "reject"]
+    .includes(String(m.args?.[0] || "").toLowerCase());
 }
 
 // Get active jadibots (for checkMode)
@@ -1242,7 +1249,7 @@ try {
 
   // === ENERGI / LIMIT CHECK & DEDUCTION ===
   // (owner: dua mata uang BEDA — energi itu khusus game, limit itu akses fitur)
-  const energiCost = plugin.config.energi || 0;
+  const energiCost = isAgentControlCommand(m, plugin) ? 0 : plugin.config.energi || 0;
   // Game (rpg/game/rpg couple) → potong ENERGI GAME (rpg.energy/maxEnergy)
   // Fitur lain (ai/download/dll) → potong LIMIT AKSES FITUR (user.energi)
   const gameCtx = ["rpg", "game", "rpg couple"].includes(String(plugin.config.category || ""));

@@ -693,7 +693,7 @@ async function handler(m, { sock, conn, config, db }) {
   }
 
   // aksi berbahaya → konfirmasi dulu (owner langsung jalan)
-  if (tool.danger && !m.isOwner) {
+  if (tool.danger) {
     pending.set(m.sender + m.chat, { tool: decision.tool, args: finalArgs, time: Date.now() });
     const target = finalArgs.user ? "@" + finalArgs.user.split("@")[0] : "";
     const confirmText = "⚠️ Kamu yakin mau " + decision.tool + " " + target + "?\nBalas YA untuk lanjut, balas lain untuk batal. (60 detik)";

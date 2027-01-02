@@ -32,6 +32,8 @@ const _tools = new Map();
  *  example  : objek contoh pemanggilan (tanpa "tool") — masuk prompt
  *  perm     : 'user' | 'admin' | 'owner'     (default 'user')
  *  danger   : butuh konfirmasi non-owner      (default false)
+ *  retrySafe: tool idempoten dan aman dicoba ulang sekali setelah gagal
+ *  parallelSafe: tool bebas efek samping yang boleh berjalan paralel
  *  doing    : frasa natural saat berjalan ("bikin gambarnya")
  *  topic    : kata topik buat guard halusinasi reply (opsional)
  *  done     : pesan sukses default
@@ -56,6 +58,8 @@ export function defineTool(def) {
     example: def.example || null,
     perm: def.perm || "user",
     danger: !!def.danger,
+    retrySafe: !!def.retrySafe,
+    parallelSafe: !!def.parallelSafe,
     doing: def.doing || `ngerjain ${name}-nya`,
     topic: def.topic || null,
     done: def.done || "Selesai.",
@@ -168,11 +172,25 @@ export function buildExecutorMap(ctx = {}) {
   const map = {};
   for (const t of sorted()) {
     map[t.name] = async (call, runCtx) => {
-      if (typeof ctx.deps?.[t.name] === "function") return ctx.deps[t.name](call, runCtx);
       if (t.perm === "owner" && !ctx.m?.isOwner) return { ok: false, msg: `Tool ${t.name} cuma bisa dipakai owner bot` };
       if (t.perm === "admin" && ctx.m?.isGroup && !ctx.m?.isAdmin && !ctx.m?.isOwner) return { ok: false, msg: `Tool ${t.name} cuma buat admin grup` };
       const missing = (call.__missing || []);
       if (missing.length) return { ok: false, msg: `Tool ${t.name} butuh: ${missing.join(", ")}` };
+      if (t.danger) {
+        if (typeof ctx.requestApproval !== "function") {
+          return {
+            ok: false,
+            approvalDenied: true,
+            msg: `Tool ${t.name} memerlukan persetujuan eksplisit; pemanggil ini tidak menyediakan konfirmasi.`,
+          };
+        }
+        let approved = false;
+        try { approved = await ctx.requestApproval({ tool: t.name, args: call, runCtx }); } catch {}
+        if (!approved) {
+          return { ok: false, approvalDenied: true, msg: `Tool ${t.name} tidak dijalankan karena persetujuan ditolak atau kedaluwarsa.` };
+        }
+      }
+      if (typeof ctx.deps?.[t.name] === "function") return ctx.deps[t.name](call, runCtx);
       try {
         return await t.run(call, ctx, runCtx);
       } catch (e) {

@@ -102,7 +102,7 @@ export function installBuiltinTools() {
     run: L("skill"),
   });
   defineTool({
-    name: "mcp", order: 90, doing: "manggil tool MCP",
+    name: "mcp", order: 90, danger: true, doing: "manggil tool MCP",
     desc: "PANGGIL tool MCP yang terpasang, atau owner memasang preset MCP publik yang aman dan sudah dikurasi. Install hanya jika user owner memintanya secara eksplisit.",
     args: {
       action: { enum: ["call", "install"], desc: "call untuk tool terpasang; install untuk preset HTTP publik" },
@@ -129,7 +129,7 @@ export function installBuiltinTools() {
     run: L("ytsearch"),
   });
   defineTool({
-    name: "create", order: 200, perm: "owner", doing: "bikin fitur barunya",
+    name: "create", order: 200, perm: "owner", danger: true, doing: "bikin fitur barunya",
     desc: "BUAT FITUR/PLUGIN BARU + pasang otomatis tanpa restart",
     args: { name: { required: true, max: 20 }, spec: { required: true, desc: "deskripsi lengkap fitur", max: 1000 } },
     example: { name: "namafitur", spec: "deskripsi lengkap fitur baru yang diminta user" },
@@ -182,7 +182,7 @@ export function installBuiltinTools() {
     },
   });
   defineTool({
-    name: "listfiles", order: 140, perm: "owner", doing: "ngintip isi folder",
+    name: "listfiles", order: 140, perm: "owner", parallelSafe: true, retrySafe: true, doing: "ngintip isi folder",
     desc: "LIHAT isi folder di repo bot (file & subfolder)",
     args: { path: { desc: "folder relatif, kosong = root", max: 200 } },
     example: { path: "plugins/ai-agent" },
@@ -192,7 +192,7 @@ export function installBuiltinTools() {
     },
   });
   defineTool({
-    name: "readfile", order: 145, perm: "owner", doing: "baca filenya",
+    name: "readfile", order: 145, perm: "owner", parallelSafe: true, retrySafe: true, doing: "baca filenya",
     desc: "BACA isi file di repo bot (kode/konfigurasi) dengan nomor baris — WAJIB sebelum editfile",
     args: { path: { required: true, max: 200 }, from: { type: "number", desc: "mulai baris" }, lines: { type: "number", desc: "jumlah baris, maks 2000" } },
     example: { path: "plugins/ai-agent/agent.js", from: 1, lines: 200 },

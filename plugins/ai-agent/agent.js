@@ -15,6 +15,13 @@ import te from "../../src/lib/rara-error.js";
 import { runAgent, generatePlugin } from "../../src/lib/rara-agent.js";
 import { memoryBlock, extractMemories, isMemoryOn } from "../../src/lib/rara-memory.js";
 import {
+  agentTaskScope,
+  createAgentTask,
+  getAgentTask,
+  recoverAgentTasks,
+  updateAgentTask,
+} from "../../src/lib/rara-agent-task-store.js";
+import {
   getAgentHistory,
   getAgentHistoryEntries,
   saveAgentHistory,
@@ -50,12 +57,43 @@ const pluginConfig = {
   name: "aisuperagent",
   alias: ["aisuperagent", "aiagent"],
   category: "ai agent",
-  description: "AI Agent serba bisa — browsing web, otomasi grup, scan/generate gambar, jalanin fitur, buat fitur baru, bikin kode, unduh file, bikin file, baca halaman, skill (kbbi/gempa/hoki/lirik/dll), tool MCP, persona, inget percakapan, ngobrol pakai vn",
-  usage: ".aiagent <tugas>\n.aiagent llm list|models|pull|add|use|test|remove\n.aiagent skill list|add|remove",
+  description: "AI Agent serba bisa — task status/cancel/resume aman, approval aksi berisiko, browsing web, otomasi grup, tools, skill, MCP, persona, dan memori",
+  usage: ".aiagent <tugas>\n.aiagent status [id] | cancel [id] | approve <id> | reject <id> | retry <id>\n.aiagent llm list|models|pull|add|use|test|remove\n.aiagent skill list|add|remove",
   example: ".aiagent cek arti kata makan pakai skill kbbi\n.aiagent llm models\n.aiagent llm pull deepseek-coder-6-7b\n.aiagent skill add research-notes :: riset :: bandingkan sumber dan ringkas temuan",
   isOwner: false, isPremium: false, isGroup: false, isPrivate: false,
   cooldown: 20, energi: 3, isEnabled: true,
 };
+
+const activeTaskRuns = new Map();
+const pendingApprovals = new Map();
+const taskCooldowns = new Map();
+const MAX_CONCURRENT_AGENT_TASKS = 4;
+const TASK_COOLDOWN_MS = 20_000;
+let taskSequence = 0;
+
+function nextTaskId() {
+  taskSequence = (taskSequence + 1) % 10000;
+  return `a${Date.now().toString(36)}${taskSequence.toString(36)}`;
+}
+
+function formatTaskStatus(task) {
+  const status = String(task.status || "pending").replaceAll("_", " ");
+  const step = task.currentStep ? `\nLangkah: ${task.currentStep}` : "";
+  const calls = `\nPemanggilan tool: ${Number(task.toolCalls || 0)}`;
+  const error = task.error ? `\nInfo: ${task.error}` : "";
+  const events = (task.events || []).slice(-3).map((event) => `\n• ${event.status}: ${event.step}`).join("");
+  return `Tugas ${task.id}: ${status}${step}${calls}${error}${events}`;
+}
+
+function taskCooldownRemaining(m) {
+  if (m.isOwner || m.fromMe) return 0;
+  const key = m.sender;
+  const now = Date.now();
+  const previous = taskCooldowns.get(key) || 0;
+  if (now - previous < TASK_COOLDOWN_MS) return Math.ceil((TASK_COOLDOWN_MS - (now - previous)) / 1000);
+  taskCooldowns.set(key, now);
+  return 0;
+}
 
 // ═══════════════════════════════════════════════════════════════
 // ACT MODE — executor otomasi grup (gate + resolve nama → jid)
@@ -724,11 +762,21 @@ function buildLegacyExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = nu
  * readfile, listfiles, editfile, writefile) jalan langsung dari registry.
  * Signature TETAP sama dengan versi lama → semua pemanggil tanpa perubahan.
  */
-function buildExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = null) {
+function buildExecutors(m, sock, db, mediaBuffer, deps = {}, onStatus = null, requestApproval = null) {
   const legacyMap = buildLegacyExecutors(m, sock, db, mediaBuffer, deps, onStatus);
   installBuiltinTools();
   // legacy ikut di ctx → tiap pemanggilan buildExecutors membawa m/sock-nya SENDIRI
-  return buildExecutorMap({ m, sock, db, mediaBuffer, deps, onStatus, isOwner: !!m?.isOwner, legacy: legacyMap });
+  return buildExecutorMap({
+    m,
+    sock,
+    db,
+    mediaBuffer,
+    deps,
+    onStatus,
+    requestApproval,
+    isOwner: !!m?.isOwner,
+    legacy: legacyMap,
+  });
 }
 
 // 🔹 UPGRADE 18 Sep 2026 (request owner: "fitur suaraa ini jg bsa di
@@ -772,7 +820,72 @@ export async function buildToolbox() {
 }
 
 async function handler(m, { sock, db, deps } = {}) {
-  const task = (m.args || []).join(" ").trim();
+  let task = (m.args || []).join(" ").trim();
+  const taskScope = agentTaskScope(m.chat, m.sender);
+  recoverAgentTasks(db);
+
+  const [control = "", controlId = ""] = task.split(/\s+/, 2);
+  const command = control.toLowerCase();
+  if (["status", "progress"].includes(command)) {
+    const saved = getAgentTask(db, taskScope, controlId);
+    if (!saved) return m.reply(raraWrap("superagent", "Belum ada tugas agent tersimpan di chat ini."));
+    return m.reply(raraWrap("superagent", formatTaskStatus(saved)));
+  }
+  if (["cancel", "stop"].includes(command)) {
+    const active = activeTaskRuns.get(taskScope);
+    if (!active || (controlId && controlId !== active.id)) {
+      return m.reply(raraWrap("superagent", "Tidak ada tugas aktif yang cocok untuk dibatalkan."));
+    }
+    active.controller.abort(new Error("Dibatalkan pengguna"));
+    const pending = pendingApprovals.get(active.id);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pendingApprovals.delete(active.id);
+      pending.resolve(false);
+    }
+    updateAgentTask(db, taskScope, active.id, { status: "cancelled", currentStep: "Dibatalkan pengguna" });
+    return m.reply(raraWrap("superagent", `Pembatalan tugas ${active.id} diminta. Tool yang sedang berjalan dihentikan jika mendukung pembatalan.`));
+  }
+  if (["approve", "reject"].includes(command)) {
+    const pending = pendingApprovals.get(controlId);
+    if (!pending || pending.scope !== taskScope) {
+      return m.reply(raraWrap("superagent", "Tidak ada persetujuan aktif untuk ID itu di chat ini."));
+    }
+    clearTimeout(pending.timer);
+    pendingApprovals.delete(controlId);
+    pending.resolve(command === "approve");
+    updateAgentTask(db, taskScope, controlId, {
+      status: command === "approve" ? "running" : "failed",
+      currentStep: command === "approve" ? "Persetujuan diterima" : "Persetujuan ditolak",
+    });
+    return m.reply(raraWrap("superagent", command === "approve" ? "Persetujuan dicatat." : "Aksi ditolak dan tidak dijalankan."));
+  }
+  if (["resume", "retry", "lanjutkan", "ulangi"].includes(command)) {
+    const prior = getAgentTask(db, taskScope, controlId);
+    if (!prior || !["interrupted", "failed"].includes(prior.status)) {
+      return m.reply(raraWrap("superagent", "Tugas yang bisa dilanjutkan tidak ditemukan. Cek `.aiagent status` atau gunakan `.autotask lanjut` untuk task berjangka."));
+    }
+    if (prior.toolCalls > 0) {
+      return m.reply(raraWrap("superagent", "Tugas ini sudah menjalankan tool. Saya tidak akan mengulang kemungkinan side effect; lanjutkan manual setelah memeriksa `.aiagent status`."));
+    }
+    if (!prior.task || prior.task.startsWith("[Permintaan disembunyikan")) {
+      return m.reply(raraWrap("superagent", "Permintaan tersimpan tidak dapat dipakai ulang dengan aman."));
+    }
+    task = prior.task;
+  }
+
+  if (activeTaskRuns.has(taskScope)) {
+    const active = activeTaskRuns.get(taskScope);
+    return m.reply(raraWrap("superagent", `Masih ada tugas ${active.id} yang berjalan. Cek: ${m.prefix}aiagent status — batalkan: ${m.prefix}aiagent cancel ${active.id}`));
+  }
+  if (activeTaskRuns.size >= MAX_CONCURRENT_AGENT_TASKS) {
+    return m.reply(raraWrap("superagent", "Agent sedang menangani banyak tugas. Coba lagi setelah ada tugas yang selesai."));
+  }
+  const cooldownRemaining = taskCooldownRemaining(m);
+  if (cooldownRemaining) {
+    return m.reply(raraWrap("superagent", `Tunggu ${cooldownRemaining} detik sebelum memulai tugas agent baru.`));
+  }
+
   let setupStatusKey = null;
   const updateSetupStatus = async (text) => {
     try {
@@ -815,7 +928,8 @@ async function handler(m, { sock, db, deps } = {}) {
       "agent",
       "AI agent otonom — dia sendiri yang nyari ke web, baca halamannya, terus nyusun jawaban lengkap + sumber.",
       `${m.prefix}agent <tugas apa pun>\n${m.prefix}agent cari hp terbaik di bawah 5 juta, bandingkan dan kasih rekomendasi\n${m.prefix}agent kick orang yang bernama Budi\n${m.prefix}agent tutup grup dan ubah nama grup jadi Rara Squad`,
-      [`${smallcapsText("mode suara")}: ${m.prefix}aisuperagent pakai suara → jawabanku dibacakan jadi voice note • ${m.prefix}aisuperagent suara ardi → ganti suara • ${m.prefix}aisuperagent suara off`,
+      [`${m.prefix}agent status [id] | cancel [id] | approve <id> | reject <id> | retry <id>`,
+       `${smallcapsText("mode suara")}: ${m.prefix}aisuperagent pakai suara → jawabanku dibacakan jadi voice note • ${m.prefix}aisuperagent suara ardi → ganti suara • ${m.prefix}aisuperagent suara off`,
        `${smallcapsText("8 kemampuan serba bisa")}: 🔍 ${smallcapsText("browsing riset web + sumber")} | 🔎 ${smallcapsText("cari video youtube — thumbnail preview + deskripsi")} | ⚡ ${smallcapsText("otomasi grup — kick dari nama, tutup grup (wajib admin)")} | 🛠️ ${smallcapsText("tools — scan gambar, generate gambar, jalanin fitur, cek aktivitas")} | ⬇️ ${smallcapsText("unduh file — apk/zip dari link")} | 💻 ${smallcapsText("coding — bikin kode html/js/python dikirim jadi file")} | 🎭 ${smallcapsText("persona — jadi anak kecil, pacar, siapa pun")} | 🧠 ${smallcapsText("inget percakapan + jawab pakai vn")}`,
        `${smallcapsText("bermain peran/persona")}: ${m.prefix}agent jadi anak kecil umur 5 tahun yang sok jagoan | ${m.prefix}agent jadi pacarku yang manja`,
        `${smallcapsText("bikin kode program")}: ${m.prefix}agent buatkan kode html halaman toko kue yang keren`,
@@ -918,13 +1032,55 @@ async function handler(m, { sock, db, deps } = {}) {
       if (mediaMsg && typeof mediaMsg.download === "function") mediaBuffer = await mediaMsg.download();
     } catch {}
 
-    const executors = buildExecutors(m, sock, db, mediaBuffer, deps || {}, setStatus);
-
     const toolbox = await buildToolbox();
     const agentProvider = getAgentProviderKey();
-    const res = await runAgent(task, {
+    const taskId = nextTaskId();
+    const taskRecord = createAgentTask(db, { id: taskId, chat: m.chat, sender: m.sender, task });
+    if (!taskRecord) {
+      await m.react("❌");
+      return m.reply(raraWrap("superagent", "Task state tidak bisa disimpan; tugas tidak dijalankan.", "error"));
+    }
+    const controller = new AbortController();
+    activeTaskRuns.set(taskScope, { id: taskId, controller });
+    const requestApproval = ({ kind, tool, args, action }) => new Promise((resolve) => {
+      if (pendingApprovals.has(taskId)) {
+        resolve(false);
+        return;
+      }
+      updateAgentTask(db, taskScope, taskId, {
+        status: "waiting_for_approval",
+        currentStep: `Menunggu persetujuan ${kind === "act" ? `aksi ${action?.action || ""}` : `tool ${tool || ""}`}`,
+      });
+      const approval = {
+        scope: taskScope,
+        resolve,
+        timer: setTimeout(() => {
+          pendingApprovals.delete(taskId);
+          resolve(false);
+        }, 60_000),
+      };
+      pendingApprovals.set(taskId, approval);
+      const detail = kind === "act"
+        ? `${action?.action || "aksi"}${action?.target ? ` · target ${String(action.target).slice(0, 80)}` : ""}`
+        : `${tool || "tool"}${args?.path ? ` · ${String(args.path).slice(0, 100)}` : ""}`;
+      const text = `⚠️ Persetujuan diperlukan untuk tugas ${taskId}: ${detail}\n` +
+        `Setujui: ${m.prefix}aiagent approve ${taskId}\n` +
+        `Tolak: ${m.prefix}aiagent reject ${taskId} (kedaluwarsa 60 detik).`;
+      Promise.resolve(sock.sendMessage(m.chat, { text }, { quoted: m })).catch(() => {
+        clearTimeout(approval.timer);
+        pendingApprovals.delete(taskId);
+        resolve(false);
+      });
+    });
+    let res;
+    try {
+      const executors = buildExecutors(m, sock, db, mediaBuffer, deps || {}, setStatus, requestApproval);
+      res = await runAgent(task, {
       act: (a, ctx) => execAction(a, ctx, m, sock),
       execTools: executors,
+      signal: controller.signal,
+      requestApproval,
+      onTaskState: (update) => updateAgentTask(db, taskScope, taskId, update),
       toolbox,
       history: isMemoryOn(db, m.sender) ? getAgentHistory(db, m.chat, m.sender) : [],
       // 🔹 MEMORY LAYER: fakta durabel tentang user (store sama dengan .raraai/
@@ -942,6 +1098,7 @@ async function handler(m, { sock, db, deps } = {}) {
         isBotAdmin: !!m.isBotAdmin,
         chat: m.chat,
         sender: m.sender,
+        taskId,
         mediaAttached: !!mediaBuffer,
       },
       onPhase: (phase, info) => {
@@ -953,6 +1110,25 @@ async function handler(m, { sock, db, deps } = {}) {
         }
         setStatus(label);
       },
+      });
+    } catch (error) {
+      res = {
+        error: `Agent gagal: ${error?.message || "kesalahan internal"}`,
+        status: "failed",
+      };
+    } finally {
+      activeTaskRuns.delete(taskScope);
+      const pending = pendingApprovals.get(taskId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingApprovals.delete(taskId);
+        pending.resolve(false);
+      }
+    }
+    updateAgentTask(db, taskScope, taskId, {
+      status: res?.status || (res?.error ? "failed" : "completed"),
+      currentStep: res?.status === "cancelled" ? "Dibatalkan pengguna" : "Tugas selesai",
+      error: res?.error,
     });
 
     if (res?.error) {
