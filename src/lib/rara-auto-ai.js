@@ -1253,6 +1253,7 @@ function isAutoAIEnabled(chatId) {
 // Owner & command .autoai sendiri selalu lolos (biar bisa .autoai off).
 function isCommandBlockedByAutoAI(m) {
   if (!m?.isCommand) return false;
+  if (m.isAutoAIAgentInvocation) return false;
   if (m.isOwner || m.fromMe) return false;
   if ((m.command || "").toLowerCase() === "autoai") return false;
   const db = getDatabase();

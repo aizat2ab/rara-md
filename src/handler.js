@@ -21,6 +21,7 @@ import { trackNotFound, isNotFoundMuted, resetNotFoundTracker } from "./lib/rara
 import { handleMessage as _autoflowHandleMessage } from "./lib/autoflow.js";
 import { addChat as _autoRoleAddChat } from "./lib/rara-autorole.js";
 import { buildNotFoundReply } from "./lib/rara-notfound-info.js";
+import { getMentionedAgentTask } from "./lib/rara-agent-chat-trigger.js";
 
 // Re-export handleAntiRemoveFromUpsert from group-protection
 async function handleAntiRemoveFromUpsert(msg, sock, db) {
@@ -999,17 +1000,33 @@ try {
       if (config.dev?.debugLog) console.error("[Telpon] Hook error:", e.message);
     }
 
-    try {
-      const { handleAutoAI, isAutoAIEnabled } = await import("./lib/rara-auto-ai.js");
-      // FIX: dulu isAutoAIEnabled(m, sock) — lib expect chatId STRING,
-      // object m jadi key "[object Object]" → selalu false → autoai
-      // GAK PERNAH aktif walau di-on. Sekarang m.chat.
-      if (typeof isAutoAIEnabled === "function" && isAutoAIEnabled(m.chat)) {
-        await handleAutoAI(m, sock);
+    const groupAutoAI = m.isGroup ? db?.db?.data?.autoai?.[m.chat] : null;
+    if (groupAutoAI?.enabled && groupAutoAI.engine === "agent") {
+      const task = getMentionedAgentTask(m, sock);
+      if (task) {
+        m.isCommand = true;
+        m.isAutoAIAgentInvocation = true;
+        m.command = "aisuperagent";
+        m.args = [task];
+        m.fullArgs = task;
+      } else {
+        return;
       }
-    } catch {}
+    } else {
+      try {
+        const { handleAutoAI, isAutoAIEnabled } = await import("./lib/rara-auto-ai.js");
+        // FIX: dulu isAutoAIEnabled(m, sock) — lib expect chatId STRING,
+        // object m jadi key "[object Object]" → selalu false → autoai
+        // GAK PERNAH aktif walau di-on. Sekarang m.chat.
+        if (typeof isAutoAIEnabled === "function" && isAutoAIEnabled(m.chat)) {
+          await handleAutoAI(m, sock);
+        }
+      } catch (e) {
+        if (config.dev?.debugLog) logger.error("autoai", e.message);
+      }
+      return;
+    }
 
-    return;
   }
 
   // From here, only process commands

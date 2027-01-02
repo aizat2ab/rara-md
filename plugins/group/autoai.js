@@ -29,7 +29,7 @@ const pluginConfig = {
   description:
     "Toggle auto AI response untuk grup dengan pilihan text atau voice",
   usage:
-    ".autoai on/off --raramode=<character|custom> --logic=<custom instruction> --type=<text|voice> --mode=<onlychat|assistant>",
+    ".autoai on/off --engine=<chat|agent> --raramode=<character|custom> --logic=<custom instruction> --type=<text|voice> --mode=<onlychat|assistant>",
   example: ".autoai on --raramode=furina --type=voice --mode=onlychat",
   isOwner: false,
   isPremium: false,
@@ -294,6 +294,7 @@ async function handler(m, { sock }) {
       if (!x?.enabled) return `🔴 ${label}: NONAKTIF`;
       const ins = (x.instruction || "").replace(/\s+/g, " ").slice(0, 100);
       return `🟢 ${label}: AKTIF
+  ⚙️ Engine: ${x.engine === "agent" ? "AI Agent" : "AutoAI chat"}
   🎭 Persona: ${x.characterName || "-"} (${x.character || "-"})
   📢 Response: ${x.responseType === "voice" ? "Voice Note" : "Text"}
   🤖 Mode: ${x.mode || "assistant"}${x.enableCommands ? " (command ON)" : ""}
@@ -306,12 +307,14 @@ async function handler(m, { sock }) {
 
   const mode = subcmd;
   const modeMatch = fullArgs.match(/--raramode=(\w+)/i);
+  const engineMatch = fullArgs.match(/--engine=(\S+)/i);
   const typeMatch = fullArgs.match(/--type=(text|voice)/i);
   const aimodeMatch = fullArgs.match(/--mode=(onlychat|assistant)/i);
   const logicMatch = fullArgs.match(
     /--logic=(.+?)(?=\s+--(?:raramode|type|logic|mode)|$)/i,
   );
   const charKey = modeMatch ? modeMatch[1].toLowerCase() : null;
+  const engine = engineMatch ? engineMatch[1].toLowerCase() : "chat";
   const responseType = typeMatch ? typeMatch[1].toLowerCase() : "text";
   const aiMode = aimodeMatch ? aimodeMatch[1].toLowerCase() : "assistant";
   const customLogic = logicMatch ? logicMatch[1].trim() : null;
@@ -320,8 +323,12 @@ async function handler(m, { sock }) {
     return await m.reply(raraGuide(
       "AutoAI Usage",
       "Mengaktifkan/menonaktifkan auto AI response grup",
-      `${m.prefix || "."}autoai on --raramode=furina --type=voice\n${m.prefix || "."}autoai off\n${m.prefix || "."}autoai listpersona`
+      `${m.prefix || "."}autoai on --raramode=furina --type=voice\n${m.prefix || "."}autoai on --engine=agent\n${m.prefix || "."}autoai off\n${m.prefix || "."}autoai listpersona`
     ));
+  }
+
+  if (engineMatch && !["chat", "agent"].includes(engine)) {
+    return m.reply(raraError("AutoAI", "Engine tidak valid. Pilih --engine=chat atau --engine=agent."));
   }
 
   if (mode === "off") {
@@ -332,6 +339,29 @@ async function handler(m, { sock }) {
       : "";
     return m.reply(
       `🤖 *Auto Ai DinonaktiғKan*\n\nAuto AI untuk grup ini telah dimatikan\nSemua command kembali aktif${globalStatus}`,
+    );
+  }
+
+  if (engine === "agent") {
+    db.db.data.autoai[m.chat] = {
+      enabled: true,
+      engine: "agent",
+      character: "agent",
+      characterName: "AI Agent",
+      instruction: "",
+      responseType: "text",
+      mode: "assistant",
+      enableCommands: false,
+      sessions: {},
+      activatedBy: m.sender,
+      activatedAt: new Date().toISOString(),
+    };
+    db.save();
+    return m.reply(
+      raraWrap(
+        "Auto AI Agent",
+        `🧠 AI Agent aktif untuk grup ini.\n\nBot menjalankan agent yang sudah ada hanya saat di-mention atau di-reply. Perintah lama tetap memakai aturan akses dan limitnya.\n\nKetik *.autoai off* untuk menonaktifkan.`,
+      ),
     );
   }
 
