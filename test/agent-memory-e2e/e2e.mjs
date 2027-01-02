@@ -40,9 +40,11 @@ console.log("— section 1: engine rara-memory.js (sanity: add/dedupe/recall/off
   t("1b. dedupe parafase ditolak (Jaccard >= 0.5)", addMemory(db, U, "punya kucing bernama Lucas") === false && listMemories(db, U).length === 1);
   addMemory(db, U, "kerja shift malam di pabrik");
   const rel = relevantMemories(db, U, "gimana nasib kucing lucas", 2);
-  t("1c. recall: fakta relevan ke topik menang", rel.length === 2 && /Lucas/.test(rel[0].text), rel.map((x) => x.text.slice(0, 30)));
+  t("1c. recall: hanya fakta yang relevan ke topik", rel.length === 1 && /Lucas/.test(rel[0].text), rel.map((x) => x.text.slice(0, 30)));
+  t("1c2. query kosong tidak memilih memori sembarang", relevantMemories(db, U, "", 5).length === 0);
   const blk = memoryBlock(db, U, "kucing");
   t("1d. memoryBlock berformat blok + isi fakta", blk.includes("== MEMORI TENTANG USER (yang kamu inget dari obrolan sebelumnya) ==") && blk.includes("Lucas"), blk?.slice(0, 80));
+  t("1d2. memoryBlock tidak menambahkan fakta tak relevan", !blk.includes("shift malam"));
   t("1e. memory off → blok kosong", toggleMemory(db, U, false) === false && isMemoryOn(db, U) === false && memoryBlock(db, U, "kucing") === "");
   t("1f. memory on lagi → blok balik", toggleMemory(db, U, true) === true && memoryBlock(db, U, "kucing").includes("Lucas"));
   t("1g. removeMemory 1-based + resetMemories", removeMemory(db, U, 2) === true && listMemories(db, U).length === 1 && resetMemories(db, U) === true && listMemories(db, U).length === 0);

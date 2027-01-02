@@ -29,6 +29,8 @@
 import { getDatabase } from "../../src/lib/rara-database.js";
 import { raraWrap, tipText } from "../../src/lib/rara-menu-style.js";
 import { runAgent } from "../../src/lib/rara-agent.js";
+import { getAgentHistory, saveAgentHistory } from "../../src/lib/rara-agent-history.js";
+import { isMemoryOn, memoryBlock, extractMemories } from "../../src/lib/rara-memory.js";
 import { transcribeAudio } from "../../src/lib/rara-stt.js";
 import { exec } from "child_process";
 import { promisify } from "util";
@@ -312,41 +314,20 @@ async function convertToOgg(inputBuffer) {
   }
 }
 
-// ═══════════ MEMORI SHARING dengan .agent (format identik agent.js) ═══════════
-function readAgentHistory(db, chat) {
-  try {
-    const cur = db?.setting?.("agentMemory") || {};
-    return (cur[chat] || []).slice(-5).map(e => `- [${e.mode || "?"}] tugas: ${e.task} → hasil: ${e.summary}`);
-  } catch { return []; }
-}
-function writeAgentMemory(db, chat, task, mode, answer) {
-  try {
-    if (!db?.setting) return;
-    const cur = db.setting("agentMemory") || {};
-    const list = cur[chat] || [];
-    list.push({
-      t: Date.now(),
-      task: String(task || "").slice(0, 200),
-      mode: mode || "-",
-      summary: String(answer || "").replace(/\s+/g, " ").slice(0, 200),
-    });
-    cur[chat] = list.slice(-20);
-    db.setting("agentMemory", cur);
-  } catch {}
-}
-
 // ═══════════ OTAK AI — RARA AGENT (bicara lewat VN = ngobrol sama agent) ═══════════
 // Reaksi fase: 🧠 plan, 🔍 search, 🛠️ tool, ⚡ compose (aturan sistem loading)
 const PHASE_REACT = { plan: "🧠", search: "🔍", tool: "🛠️", act: "⚡", compose: "⚡" };
-async function aivBrain(userText, gid, sock, userKey) {
+async function aivBrain(userText, gid, sock, sender, userKey) {
   if (_brainImpl !== undefined) {
     if (_brainImpl === null) throw new Error("brain down");
     return _brainImpl(userText, { gid });
   }
   const db = getDatabase();
-  const history = readAgentHistory(db, gid);
+  const memoryEnabled = isMemoryOn(db, sender);
+  const history = memoryEnabled ? getAgentHistory(db, gid, sender) : [];
   const res = await runAgent(userText, {
     history,
+    memBlock: memoryEnabled ? memoryBlock(db, sender, userText) : "",
     context: { isGroup: gid.endsWith("@g.us"), chat: gid, mediaAttached: false },
     onPhase: (phase) => {
       const react = PHASE_REACT[phase] || "🧠";
@@ -356,7 +337,10 @@ async function aivBrain(userText, gid, sock, userKey) {
   if (res?.error) throw new Error(res.error);
   const answer = String(res?.answer || "").trim();
   if (!answer) throw new Error("agent tidak menjawab");
-  writeAgentMemory(db, gid, userText, res.mode || "persona", answer);
+  if (memoryEnabled) {
+    saveAgentHistory(db, gid, sender, userText, res.mode || "persona", answer);
+    extractMemories(db, sender, userText, answer).catch(() => {});
+  }
   return { answer, sources: res.sources || [], mode: res.mode || "persona" };
 }
 
@@ -461,7 +445,7 @@ export async function handleAiAutoVnInteraction(m, sock) {
     // ── AI berpikir (otak rara agent — reaksi fase 🧠🔍🛠️⚡) ──
     let brainRes;
     try {
-      brainRes = await aivBrain(userText, gid, sock, m.key);
+      brainRes = await aivBrain(userText, gid, sock, m.sender, m.key);
     } catch (e) {
       console.error("[AIV] brain error:", e?.message || e);
       try { await sock.sendReaction(gid, "❌", m.key); } catch {}

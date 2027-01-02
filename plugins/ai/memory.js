@@ -7,16 +7,20 @@
 // ============================================================
 import { raraWrap, raraError } from "../../src/lib/rara-menu-style.js";
 import {
-  listMemories, addMemory, removeMemory, resetMemories,
+  listMemories, addMemory, updateMemory, removeMemory, resetMemories, clearUserMemories,
   isMemoryOn, toggleMemory, relevantMemories,
 } from "../../src/lib/rara-memory.js";
+import { containsSensitiveAuthInfo } from "../../src/lib/rara-memory-safety.js";
+
+const resetConfirmations = new Map();
+const RESET_CONFIRM_TTL_MS = 2 * 60 * 1000;
 
 const pluginConfig = {
   name: "memory",
   alias: ["memory"],
   category: "ai",
   description: "Kenangan bot tentangmu — lihat/cari/tambah/hapus + on/off",
-  usage: ".memory [cari <q> / add <fakta> / hapus <no> / reset / on / off]",
+  usage: ".memory [cari <q> / add <fakta> / update <no> <fakta> / hapus <no> / reset / resetall confirm / on / off]",
   example: ".memory",
   isOwner: false,
   isPremium: false,
@@ -36,7 +40,7 @@ function fmtAge(ts) {
 }
 
 function listBox(m, facts, header) {
-  const lines = facts.map((f, i) => `${i + 1}. ${f.text} _(${fmtAge(f.ts)})_`);
+  const lines = facts.map((f, i) => `${i + 1}. [${f.category || "profile"}] ${f.text} _(${fmtAge(f.updatedAt || f.ts)})_`);
   return raraWrap(header, [
     `📌 Kenangan bot tentang kamu:`,
     ``,
@@ -56,8 +60,34 @@ async function handler(m, { sock, db } = {}) {
     await m.react("🐣");
     return m.reply(raraWrap("Memory", [
       `✅ Memori ${now ? "diaktifkan" : "dimatikan"}.`,
-      now ? `Bot otomatis inget fakta penting dari obrolan .raraai dan manggilnya balik pas relevan.` : `Bot berhenti nyatet — kenangan lama tetep kesimpen, cuma gak dipake.`,
+      now ? `Bot otomatis menyimpan dan memakai fakta relevan serta konteks agent di chat yang sama.` : `Bot berhenti menyimpan dan memakai konteks agent. Memori lama tetap tersimpan sampai kamu menghapusnya.`,
     ]));
+  }
+
+  // ── resetall confirm ──
+  if (sub === "resetall") {
+    const key = String(m.sender || "");
+    const now = Date.now();
+    for (const [sender, expiresAt] of resetConfirmations) {
+      if (expiresAt < now) resetConfirmations.delete(sender);
+    }
+    const pendingUntil = resetConfirmations.get(key) || 0;
+    if (args[1]?.toLowerCase() !== "confirm") {
+      if (!key) return m.reply(raraError("Memory", "ID pengirim tidak tersedia; memori tidak bisa dihapus dengan aman."));
+      resetConfirmations.set(key, now + RESET_CONFIRM_TTL_MS);
+      return m.reply(raraWrap("Memory", [
+        `Ini akan menghapus semua memori jangka panjang, histori percakapan agent, dan ringkasan agent milikmu.`,
+        `Konfirmasi dalam 2 menit dengan: ${m.prefix}memory resetall confirm`,
+        `Hanya data akun pengirim ini yang dihapus.`,
+      ]));
+    }
+    resetConfirmations.delete(key);
+    if (!key || pendingUntil < now) {
+      return m.reply(raraError("Memory", `Konfirmasi tidak aktif. Jalankan ${m.prefix}memory resetall terlebih dahulu.`));
+    }
+    clearUserMemories(db, m.sender);
+    await m.react("🐣");
+    return m.reply(raraWrap("Memory", [`✅ Memori dan histori agent milikmu sudah dihapus.`]));
   }
 
   // ── reset ──
@@ -85,12 +115,33 @@ async function handler(m, { sock, db } = {}) {
   if (sub === "add" || sub === "tambah") {
     const fact = args.slice(1).join(" ").trim();
     if (!fact) return m.reply(raraError("Memory", `Fakta apa yang mau diinget? Contoh: ${m.prefix}memory add aku suka seblak pedas`));
+    if (containsSensitiveAuthInfo(fact)) {
+      return m.reply(raraError("Memory", "Jangan simpan password, API key, token, atau informasi autentikasi sebagai memori."));
+    }
     if (addMemory(db, m.sender, fact, { source: "manual" })) {
       await m.react("🐣");
       return m.reply(raraWrap("Memory", [`✅ Gue catet: "${fact}"`]));
     }
     await m.react("❌");
     return m.reply(raraError("Memory", `Itu udah gue inget / mirip sama yang udah ada — cek ${m.prefix}memory`));
+  }
+
+  // ── update <no> <fakta> ──
+  if (sub === "update" || sub === "ubah") {
+    const idx = Number(args[1]);
+    const fact = args.slice(2).join(" ").trim();
+    const facts = listMemories(db, m.sender);
+    if (!Number.isInteger(idx) || idx < 1 || idx > facts.length || !fact) {
+      return m.reply(raraError("Memory", `Format: ${m.prefix}memory update <nomor> <fakta terbaru>`));
+    }
+    if (containsSensitiveAuthInfo(fact)) {
+      return m.reply(raraError("Memory", "Jangan simpan password, API key, token, atau informasi autentikasi sebagai memori."));
+    }
+    if (!updateMemory(db, m.sender, idx, fact)) {
+      return m.reply(raraError("Memory", `Memori nomor ${idx} tidak berubah — fakta itu mungkin duplikat atau terlalu panjang.`));
+    }
+    await m.react("🐣");
+    return m.reply(raraWrap("Memory", [`✅ Memori diperbarui: "${fact}"`]));
   }
 
   // ── cari <q> ──
@@ -100,11 +151,9 @@ async function handler(m, { sock, db } = {}) {
     const facts = listMemories(db, m.sender);
     const rel = relevantMemories(db, m.sender, q, 5);
     if (!rel.length) {
-      const shown = Math.min(facts.length, 5);
       return m.reply(raraWrap("Memory", [
         `🔍 Gak nemu kenangan tentang "${q}".`,
-        facts.length ? `Kamu punya ${facts.length} kenangan${shown ? " — beberapa terbaru:" : ""}` : "Dan kamu belum punya kenangan tersimpan.",
-        ...(shown ? ["", ...facts.slice(-shown).map((f, i) => `• ${f.text}`)] : []),
+        facts.length ? `Kamu punya ${facts.length} kenangan lain, tapi tidak ada yang cocok dengan pencarian ini.` : "Dan kamu belum punya kenangan tersimpan.",
       ]));
     }
     return m.reply(raraWrap("Memory", [
@@ -121,8 +170,10 @@ async function handler(m, { sock, db } = {}) {
     return m.reply(raraWrap("Memory", [
       `📌 Belum ada kenangan tentang kamu.`,
       ``,
-      `Bot otomatis nyatet fakta penting pas kamu ngobrol di .raraai${on ? "" : " (tapi kamu matikan auto-nya — nyalakan: .memory on)"}.`,
+      `Bot otomatis mencatat fakta penting saat AI agent menjawab. ${on ? "" : "(Memori sedang dimatikan — nyalakan: .memory on)"}`,
       `Tambah manual: ${m.prefix}memory add <fakta>`,
+      `Ubah fakta: ${m.prefix}memory update <no> <fakta terbaru>`,
+      `Hapus semua memori dan histori agent: ${m.prefix}memory resetall`,
     ]));
   }
   await m.react("🐣");
